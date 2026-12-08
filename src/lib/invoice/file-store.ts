@@ -1,0 +1,84 @@
+import "server-only";
+import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { InvoiceIdSchema, PaymentInvoiceSchema, type PaymentInvoice } from "@/types/invoice";
+import { InvoiceConflictError, type InvoiceStore } from "./store";
+
+/**
+ * One JSON file per invoice under `<project>/.data/invoices/` (gitignored).
+ *
+ * Why: zero setup for a hackathon demo, human-readable, and survives dev-server
+ * restarts. Writes go to a temp file then `rename`, so a crash never leaves a
+ * half-written invoice. A per-id promise chain serialises read-modify-write within
+ * this process.
+ *
+ * Limits: single-process only (no cross-instance locking), and serverless hosts
+ * (Vercel) have an ephemeral filesystem. Swap in a database-backed `InvoiceStore`
+ * for production.
+ */
+export class FileInvoiceStore implements InvoiceStore {
+  private readonly locks = new Map<string, Promise<unknown>>();
+
+  constructor(private readonly dir: string) {}
+
+  private fileFor(id: string): string {
+    // Ids are validated to [A-Za-z0-9_-], so they cannot escape the directory.
+    return path.join(this.dir, `${InvoiceIdSchema.parse(id)}.json`);
+  }
+
+  private withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(id) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const settled = run.catch(() => undefined);
+    this.locks.set(id, settled);
+    void settled.then(() => {
+      if (this.locks.get(id) === settled) this.locks.delete(id);
+    });
+    return run;
+  }
+
+  private async write(invoice: PaymentInvoice): Promise<void> {
+    const file = this.fileFor(invoice.id);
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(tmp, `${JSON.stringify(invoice, null, 2)}\n`, "utf8");
+    await rename(tmp, file);
+  }
+
+  async create(invoice: PaymentInvoice): Promise<void> {
+    const valid = PaymentInvoiceSchema.parse(invoice);
+    await mkdir(this.dir, { recursive: true });
+    await this.withLock(valid.id, async () => {
+      // "wx" fails if the file exists: an atomic existence check.
+      const handle = await open(this.fileFor(valid.id), "wx").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "EEXIST") throw new InvoiceConflictError(`Invoice ${valid.id} already exists`);
+        throw error;
+      });
+      await handle.close();
+      await this.write(valid);
+    });
+  }
+
+  async get(id: string): Promise<PaymentInvoice | null> {
+    if (!InvoiceIdSchema.safeParse(id).success) return null;
+    let raw: string;
+    try {
+      raw = await readFile(this.fileFor(id), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+    // An empty file means `create` is mid-flight; treat as not found yet.
+    if (raw.trim() === "") return null;
+    return PaymentInvoiceSchema.parse(JSON.parse(raw));
+  }
+
+  markPaid(id: string, settlementSignature: string): Promise<PaymentInvoice | null> {
+    return this.withLock(id, async () => {
+      const current = await this.get(id);
+      if (!current || current.status === "PAID") return current;
+      const paid = PaymentInvoiceSchema.parse({ ...current, status: "PAID", settlementSignature });
+      await this.write(paid);
+      return paid;
+    });
+  }
+}

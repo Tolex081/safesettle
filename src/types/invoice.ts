@@ -1,0 +1,86 @@
+import { z } from "zod";
+import {
+  IsoTimestampSchema,
+  SolanaAddressSchema,
+  TransactionSignatureSchema,
+} from "./common";
+
+/** USDC has 6 decimals; amounts beyond that cannot be settled exactly. */
+export const USDC_AMOUNT_REGEX = /^(0|[1-9]\d{0,11})(\.\d{1,6})?$/;
+
+/**
+ * A USDC amount as a decimal string ("25", "19.99", "0.000001").
+ * Strings, not numbers, so the value converts to base units without float error.
+ * Upper bound: < 1 trillion USDC.
+ */
+export const UsdcAmountSchema = z
+  .string()
+  .trim()
+  .regex(USDC_AMOUNT_REGEX, { error: "Amount must be a positive number with at most 6 decimals" })
+  .refine((v) => /[1-9]/.test(v), { error: "Amount must be greater than zero" });
+export type UsdcAmount = z.infer<typeof UsdcAmountSchema>;
+
+/** URL-safe invoice id (e.g. a UUID or nanoid). */
+export const InvoiceIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,64}$/, { error: "Invalid invoice id" });
+export type InvoiceId = z.infer<typeof InvoiceIdSchema>;
+
+/** SPL Memo program accepts up to ~566 bytes; keep invoices well under. */
+export const INVOICE_MEMO_MAX_LENGTH = 140;
+
+export const INVOICE_STATUSES = ["PENDING", "PAID"] as const;
+export const InvoiceStatusSchema = z.enum(INVOICE_STATUSES);
+export type InvoiceStatus = z.infer<typeof InvoiceStatusSchema>;
+
+export const PaymentInvoiceSchema = z
+  .object({
+    id: InvoiceIdSchema,
+    merchantName: z.string().trim().min(1).max(80),
+    merchantWallet: SolanaAddressSchema,
+    /** USDC Associated Token Account of merchantWallet — the Jupiter destinationTokenAccount. */
+    merchantUsdcAta: SolanaAddressSchema,
+    amountUsdc: UsdcAmountSchema,
+    memo: z.string().max(INVOICE_MEMO_MAX_LENGTH).nullable(),
+    createdAt: IsoTimestampSchema,
+    status: InvoiceStatusSchema,
+    /** Signature of the settling transaction; required once PAID. */
+    settlementSignature: TransactionSignatureSchema.nullable(),
+  })
+  .refine((inv) => inv.status !== "PAID" || inv.settlementSignature !== null, {
+    error: "A PAID invoice must carry its settlement signature",
+    path: ["settlementSignature"],
+  });
+export type PaymentInvoice = z.infer<typeof PaymentInvoiceSchema>;
+
+// ── API contracts ─────────────────────────────────────────────
+
+/** POST /api/invoice — the server derives merchantUsdcAta, id and timestamps. */
+export const CreateInvoiceRequestSchema = z.object({
+  merchantName: z.string().trim().min(1).max(80),
+  merchantWallet: SolanaAddressSchema,
+  amountUsdc: UsdcAmountSchema,
+  memo: z.string().trim().max(INVOICE_MEMO_MAX_LENGTH).optional(),
+});
+export type CreateInvoiceRequest = z.infer<typeof CreateInvoiceRequestSchema>;
+
+/** GET /api/invoice?id=<invoiceId> */
+export const GetInvoiceQuerySchema = z.object({
+  id: InvoiceIdSchema,
+});
+export type GetInvoiceQuery = z.infer<typeof GetInvoiceQuerySchema>;
+
+/** POST /api/invoice/confirm — the server verifies the transaction on-chain before marking PAID. */
+export const ConfirmPaymentRequestSchema = z.object({
+  invoiceId: InvoiceIdSchema,
+  signature: TransactionSignatureSchema,
+});
+export type ConfirmPaymentRequest = z.infer<typeof ConfirmPaymentRequestSchema>;
+
+export const ConfirmPaymentResultSchema = z.discriminatedUnion("state", [
+  /** Verified on-chain; `invoice.status` is PAID. */
+  z.object({ state: z.literal("PAID"), invoice: PaymentInvoiceSchema }),
+  /** The RPC node does not see the transaction yet; retry shortly. */
+  z.object({ state: z.literal("PENDING"), invoice: PaymentInvoiceSchema, reason: z.string() }),
+]);
+export type ConfirmPaymentResult = z.infer<typeof ConfirmPaymentResultSchema>;

@@ -1,26 +1,317 @@
 @import "tailwindcss";
 
+/*
+ * SafeSettle: customs channels.
+ * A white arrivals hall with signage-black ink and the only action colour (black).
+ * Three enamel channel plates carry spendability: green clears checkout, amber must be
+ * declared, red is held. Plates appear only where a token's channel is stated, always
+ * with their word and their shape.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --paper: #ffffff;
+  --paper-deep: #f4f5f4;
+  --paper-sunk: #e9ebe9;
+  --ink: #111111;
+  --ink-2: #3d423f;
+  --ink-3: #5f6662;
+  --rule: #e3e6e3;
+  --rule-strong: #c9cdca;
+  --accent: #111111;
+  --accent-press: #2e332f;
+  --on-accent: #ffffff;
+
+  /* State inks: text on white or hall grey. */
+  --safe: #00704a;
+  --caution: #8a5a00;
+  --risk: #c0251a;
+
+  /* Channel plates: solid sign fills and the text printed on them. */
+  --plate-safe: #00704a;
+  --plate-caution: #e8a317;
+  --plate-risk: #d52b1e;
+  --on-plate-safe: #ffffff;
+  --on-plate-caution: #111111;
+  --on-plate-risk: #ffffff;
+
+  color-scheme: light;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-paper: var(--paper);
+  --color-paper-deep: var(--paper-deep);
+  --color-paper-sunk: var(--paper-sunk);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-accent: var(--accent);
+  --color-accent-press: var(--accent-press);
+  --color-on-accent: var(--on-accent);
+  --color-safe: var(--safe);
+  --color-caution: var(--caution);
+  --color-risk: var(--risk);
+  --color-plate-safe: var(--plate-safe);
+  --color-plate-caution: var(--plate-caution);
+  --color-plate-risk: var(--plate-risk);
+  --color-on-plate-safe: var(--on-plate-safe);
+  --color-on-plate-caution: var(--on-plate-caution);
+  --color-on-plate-risk: var(--on-plate-risk);
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Type scale. Display headings use clamp() in place; everything else sits here. */
+  --text-tag: 11px;
+  --text-caption: 12px;
+  --text-label: 13px;
+  --text-small: 14px;
+  --text-ui: 15px;
+  --text-input: 16px;
+  --text-body: 17px;
+  --text-lede: 18px;
+  --text-title: 20px;
+  --text-figure: 24px;
+  --text-heading-sm: 26px;
+  --text-heading: 30px;
+  --text-heading-lg: 38px;
+  --text-numeral: 52px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-padding-top: 88px;
+  background: var(--paper);
+  scrollbar-color: var(--rule-strong) var(--paper);
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--plate-caution);
+  color: var(--on-plate-caution);
+}
+
+input,
+textarea,
+select {
+  caret-color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+a {
+  text-underline-offset: 0.22em;
+  text-decoration-thickness: 1px;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+dd,
+li {
+  text-wrap: pretty;
+}
+
+@layer components {
+  /* Figures line up in every column. */
+  .figures {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* Signage voice: wide, heavy, set like a hall sign. */
+  .sign {
+    font-stretch: 112%;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  .sign-caps {
+    font-stretch: 112%;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* The one text field shape. */
+  .field {
+    width: 100%;
+    min-width: 0;
+    height: 48px;
+    border: 1.5px solid var(--rule-strong);
+    border-radius: 6px;
+    background: var(--paper);
+    padding: 0 14px;
+    color: var(--ink);
+    font-size: var(--text-input);
+    transition:
+      border-color 200ms var(--ease-out-expo),
+      box-shadow 200ms var(--ease-out-expo);
+  }
+
+  .field::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
+
+  .field:hover {
+    border-color: var(--ink-3);
+  }
+
+  .field:focus,
+  .field:focus-visible {
+    outline: none;
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px rgb(17 17 17 / 0.12);
+  }
+
+  .field[readonly] {
+    background: var(--paper-deep);
+    color: var(--ink-2);
+  }
+
+  /* Paid: a cleared stamp in the green channel's ink. */
+  .stamp {
+    display: inline-block;
+    transform: rotate(-3deg);
+    border: 2px solid currentColor;
+    outline: 1px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 4px;
+    padding: 2px 12px 1px;
+    font-stretch: 112%;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+}
+
+/* Indeterminate progress along a lane. */
+@keyframes lane-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.lane-run {
+  animation: lane-run 1.6s var(--ease-out-expo) infinite;
+}
+
+@keyframes hall-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.hall-pulse {
+  animation: hall-pulse 1.6s ease-in-out infinite;
+}
+
+/*
+ * ── Wallet adapter modal, dressed for the hall. ────────────
+ * The nav button and its menu are our own (WalletControl); only the adapter's
+ * wallet-list modal is styled here.
+ */
+.wallet-adapter-button {
+  padding: 0 18px;
+  font-family: var(--font-sans);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 220ms var(--ease-out-expo);
+}
+
+.wallet-adapter-button-start-icon {
+  width: 18px;
+  height: 18px;
+  margin-right: 10px;
+}
+
+.wallet-adapter-modal-wrapper {
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 24px 64px -24px rgb(17 17 17 / 0.4);
+  font-family: var(--font-sans);
+}
+
+.wallet-adapter-modal-title {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.wallet-adapter-modal-overlay {
+  background: rgb(17 17 17 / 0.45);
+}
+
+.wallet-adapter-modal-button-close {
+  background: var(--paper-deep);
+}
+
+.wallet-adapter-modal-button-close svg {
+  fill: var(--ink-2);
+}
+
+.wallet-adapter-modal-button-close:hover svg {
+  fill: var(--ink);
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button {
+  color: var(--ink);
+  background: transparent;
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+  font-size: var(--text-input);
+  height: 52px;
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button:not([disabled]):hover {
+  background-color: var(--paper-deep);
+}
+
+.wallet-adapter-modal-list li:not(:first-of-type) {
+  margin-top: 0;
+}
+
+.wallet-adapter-modal-list-more {
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+}
+
+.wallet-adapter-modal-list-more svg {
+  fill: var(--ink-2);
+}
+
+.wallet-adapter-modal-middle-button {
+  background-color: var(--accent);
+  color: var(--on-accent);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+}
+
+.wallet-adapter-modal-list .wallet-adapter-button span {
+  color: var(--ink-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lane-run,
+  .hall-pulse {
+    animation: none;
+  }
 }

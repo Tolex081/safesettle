@@ -1,0 +1,707 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T15:17:15.044Z",
+  "title": "Design System: SafeSettle",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#f7f1e3",
+        "cssVar": "--paper",
+        "tonalRamp": [
+          "#332b19",
+          "#615028",
+          "#947733",
+          "#c79e3d",
+          "#ceb374",
+          "#d9caa6",
+          "#e7e0cf",
+          "#f6f4ef"
+        ]
+      },
+      "paper-deep": {
+        "role": "neutral",
+        "displayName": "Paper Deep",
+        "canonical": "#eee5d0",
+        "cssVar": "--paper-deep",
+        "tonalRamp": [
+          "#312b1b",
+          "#5d4e2d",
+          "#8c743a",
+          "#bc9948",
+          "#c7b07b",
+          "#d5c8aa",
+          "#e5dfd1",
+          "#f5f3ef"
+        ]
+      },
+      "navy-ink": {
+        "role": "neutral",
+        "displayName": "Navy Ink",
+        "canonical": "#171a2e",
+        "cssVar": "--ink",
+        "tonalRamp": [
+          "#1e202e",
+          "#343856",
+          "#464e81",
+          "#5964ab",
+          "#868dbc",
+          "#b0b4cf",
+          "#d4d6e2",
+          "#f0f1f4"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Ink",
+        "canonical": "#3e4058",
+        "cssVar": "--ink-2",
+        "tonalRamp": [
+          "#22232a",
+          "#3c3d4e",
+          "#545773",
+          "#6d7097",
+          "#9395af",
+          "#b7b8c7",
+          "#d8d8df",
+          "#f1f1f3"
+        ]
+      },
+      "ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Tertiary Ink",
+        "canonical": "#5b5d72",
+        "cssVar": "--ink-3",
+        "tonalRamp": [
+          "#242429",
+          "#3f404b",
+          "#5a5b6d",
+          "#747790",
+          "#9899aa",
+          "#babbc4",
+          "#d9d9de",
+          "#f2f2f3"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#d9cfb9",
+        "cssVar": "--rule",
+        "tonalRamp": [
+          "#2d291f",
+          "#544b36",
+          "#7d6d4a",
+          "#a7905d",
+          "#b9aa89",
+          "#cdc4b2",
+          "#e2ded5",
+          "#f4f3f0"
+        ]
+      },
+      "action-blue": {
+        "role": "primary",
+        "displayName": "Action Blue",
+        "canonical": "#2539b5",
+        "cssVar": "--accent",
+        "tonalRamp": [
+          "#171b36",
+          "#232c67",
+          "#2a3a9d",
+          "#3047d4",
+          "#6b7ad6",
+          "#a1a9de",
+          "#cdd1ea",
+          "#eeeff7"
+        ]
+      },
+      "action-blue-pressed": {
+        "role": "primary",
+        "displayName": "Action Blue Pressed",
+        "canonical": "#1a2a8c",
+        "cssVar": "--accent-press",
+        "tonalRamp": [
+          "#161b36",
+          "#222b68",
+          "#27389f",
+          "#2d45d7",
+          "#6979d8",
+          "#a0a8df",
+          "#ccd1ea",
+          "#eeeff7"
+        ]
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "On-Accent",
+        "canonical": "#f7f1e3",
+        "cssVar": "--on-accent",
+        "tonalRamp": [
+          "#332b19",
+          "#615028",
+          "#947733",
+          "#c79e3d",
+          "#ceb374",
+          "#d9caa6",
+          "#e7e0cf",
+          "#f6f4ef"
+        ]
+      },
+      "stamp-vermilion": {
+        "role": "stamp",
+        "displayName": "Stamp Vermilion",
+        "canonical": "#c93a20",
+        "cssVar": "--stamp",
+        "tonalRamp": [
+          "#371a15",
+          "#6a2b20",
+          "#a33824",
+          "#dc4428",
+          "#db7866",
+          "#e1a89e",
+          "#ebd0cc",
+          "#f7efee"
+        ]
+      },
+      "state-safe": {
+        "role": "state",
+        "displayName": "Safe Green",
+        "canonical": "#2a6544",
+        "cssVar": "--safe",
+        "tonalRamp": [
+          "#1d3025",
+          "#305a42",
+          "#3f885f",
+          "#4fb57c",
+          "#7fc29d",
+          "#acd2bd",
+          "#d2e4da",
+          "#f0f5f2"
+        ]
+      },
+      "state-caution": {
+        "role": "state",
+        "displayName": "Caution Amber",
+        "canonical": "#845510",
+        "cssVar": "--caution",
+        "tonalRamp": [
+          "#392a14",
+          "#6d4c1d",
+          "#a8701f",
+          "#e39421",
+          "#e0ad61",
+          "#e3c69b",
+          "#ecdfca",
+          "#f7f3ed"
+        ]
+      },
+      "state-risk": {
+        "role": "state",
+        "displayName": "Risk Red",
+        "canonical": "#a12a1c",
+        "cssVar": "--risk",
+        "tonalRamp": [
+          "#371916",
+          "#692821",
+          "#a13326",
+          "#d93d2b",
+          "#da7468",
+          "#e0a69f",
+          "#eacfcc",
+          "#f7efee"
+        ]
+      },
+      "band-saffron": {
+        "role": "band",
+        "displayName": "Saffron Band",
+        "canonical": "#f3c332",
+        "cssVar": "--paper (.band-saffron)",
+        "tonalRamp": [
+          "#3b3111",
+          "#735c17",
+          "#b18b16",
+          "#f0b914",
+          "#e9c559",
+          "#e8d496",
+          "#eee5c8",
+          "#f8f5ed"
+        ]
+      },
+      "band-saffron-deep": {
+        "role": "band",
+        "displayName": "Saffron Band Deep",
+        "canonical": "#e8b622",
+        "cssVar": "--paper-deep (.band-saffron)",
+        "tonalRamp": [
+          "#393013",
+          "#6f5a1b",
+          "#aa871d",
+          "#e6b41e",
+          "#e2c15f",
+          "#e5d29a",
+          "#ede4ca",
+          "#f7f5ed"
+        ]
+      },
+      "band-ultramarine": {
+        "role": "band",
+        "displayName": "Ultramarine Band",
+        "canonical": "#2a3ac2",
+        "cssVar": "--paper (.band-ultramarine)",
+        "tonalRamp": [
+          "#171a35",
+          "#242b66",
+          "#2b379c",
+          "#3243d2",
+          "#6d78d5",
+          "#a1a8dd",
+          "#cdd0e9",
+          "#eeeff6"
+        ]
+      },
+      "band-ultramarine-deep": {
+        "role": "band",
+        "displayName": "Ultramarine Band Deep",
+        "canonical": "#2333ac",
+        "cssVar": "--paper-deep (.band-ultramarine)",
+        "tonalRamp": [
+          "#171a36",
+          "#232b67",
+          "#2a379d",
+          "#3043d4",
+          "#6b78d6",
+          "#a1a8de",
+          "#cdd0ea",
+          "#eeeff7"
+        ]
+      },
+      "band-jade": {
+        "role": "band",
+        "displayName": "Jade Band",
+        "canonical": "#b9e4c9",
+        "cssVar": "--paper (.band-jade)",
+        "tonalRamp": [
+          "#1c3124",
+          "#2e5c3f",
+          "#3d8a5a",
+          "#4bb974",
+          "#7dc497",
+          "#abd4ba",
+          "#d2e5d9",
+          "#eff5f2"
+        ]
+      },
+      "band-jade-deep": {
+        "role": "band",
+        "displayName": "Jade Band Deep",
+        "canonical": "#a8dabb",
+        "cssVar": "--paper-deep (.band-jade)",
+        "tonalRamp": [
+          "#1d3024",
+          "#305a40",
+          "#40875b",
+          "#50b476",
+          "#80c199",
+          "#add2bb",
+          "#d3e4d9",
+          "#f0f5f2"
+        ]
+      },
+      "saffron-action-pressed": {
+        "role": "primary",
+        "displayName": "Saffron Action Pressed",
+        "canonical": "#ffd96a",
+        "cssVar": "--accent-press (.band-ultramarine)",
+        "tonalRamp": [
+          "#3e320f",
+          "#785e11",
+          "#bb8e0c",
+          "#febf06",
+          "#f2c850",
+          "#edd691",
+          "#f1e6c6",
+          "#f9f5ec"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Display headlines and headline amounts, clamp() in place."
+      },
+      "numeral": {
+        "displayName": "Numeral",
+        "purpose": "--text-numeral: create-form preview amount."
+      },
+      "heading-lg": {
+        "displayName": "Heading Lg",
+        "purpose": "--text-heading-lg: section heads on desktop."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "--text-heading: section heads at smaller widths, Holdings."
+      },
+      "heading-sm": {
+        "displayName": "Heading Sm",
+        "purpose": "--text-heading-sm: settlement line, smaller section heads."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "--text-figure: summary figures in ruled rows."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "--text-title: sub-heads, numbered steps."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "--text-lede: page ledes."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "--text-body: running prose, max 56ch."
+      },
+      "input": {
+        "displayName": "Input",
+        "purpose": "--text-input: payee-line fields."
+      },
+      "ui": {
+        "displayName": "Ui",
+        "purpose": "--text-ui: buttons, nav, links, amount in words."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "--text-small: descriptions, alerts, table cells."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "--text-label: row labels, metadata, mono addresses."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "--text-caption: secondary figures, reasons."
+      },
+      "tag": {
+        "displayName": "Tag",
+        "purpose": "--text-tag: uppercase inline tags and token-logo initials."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "System mono at label to ui sizes for machine strings."
+      }
+    },
+    "shadows": [
+      {
+        "name": "wallet-menu",
+        "value": "0 16px 32px -16px rgb(23 26 46 / 0.35)",
+        "purpose": "The nav wallet menu only; it floats over the page."
+      },
+      {
+        "name": "wallet-modal",
+        "value": "0 24px 64px -24px rgb(23 26 46 / 0.45)",
+        "purpose": "The third-party wallet-list modal only, over a rgb(23 26 46 / 0.42) scrim."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Default easing for every CSS transition and the Motion palette (EASE_OUT_EXPO in src/lib/theme.ts)."
+      },
+      {
+        "name": "hover-motion",
+        "value": "motion/react variants rest/hover; whileHover and whileFocus play the same state",
+        "purpose": "Every link and button (Button, InkLink, wallet menu items as motion.button): colour shift, underline drawn from the left (scaleX 0 to 1), icon nudge of 2 to 3px, press scale 0.98. Only the third-party wallet-list modal hovers through CSS. Disabled buttons animate to an 'off' variant (paper-deep ground, ink-3 text, rule border), never opacity. Colours are var() strings from theme.ts."
+      },
+      {
+        "name": "menu-presence",
+        "value": "AnimatePresence opacity 0 to 1, y -4px to 0, 0.22s",
+        "purpose": "Wallet menu open and close."
+      },
+      {
+        "name": "draw-rules",
+        "value": "GSAP ScrollTrigger.batch, start top 92%, once; scaleX 0 to 1 from the left, 1.1s expo.out, stagger 0.07s",
+        "purpose": "The one scroll animation: [data-draw] hairlines and holding-weight lines pen in on enter. Skipped under prefers-reduced-motion; lines are fully drawn without JS."
+      },
+      {
+        "name": "rule-run",
+        "value": "translateX(-100%) to translateX(300%), 1.6s ease-out-expo, infinite",
+        "purpose": "Indeterminate progress: a third-width blue segment running along a rule. Off under reduced motion."
+      },
+      {
+        "name": "paper-pulse",
+        "value": "opacity 1 to 0.45 to 1, 1.6s ease-in-out, infinite",
+        "purpose": "Deep Paper loading placeholders. Off under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px",
+        "note": "Side gutter grows from 20px to 40px."
+      },
+      {
+        "name": "md",
+        "value": "768px",
+        "note": "12-column grid, split layouts and the inline nav engage."
+      },
+      {
+        "name": "lg",
+        "value": "1024px",
+        "note": "Payer column padding grows to 56px."
+      }
+    ],
+    "typeScale": {
+      "source": "src/app/globals.css @theme inline",
+      "tokens": {
+        "--text-tag": "11px",
+        "--text-caption": "12px",
+        "--text-label": "13px",
+        "--text-small": "14px",
+        "--text-ui": "15px",
+        "--text-input": "16px",
+        "--text-body": "17px",
+        "--text-lede": "18px",
+        "--text-title": "22px",
+        "--text-figure": "24px",
+        "--text-heading-sm": "28px",
+        "--text-heading": "32px",
+        "--text-heading-lg": "40px",
+        "--text-numeral": "56px"
+      }
+    },
+    "focus": {
+      "value": "outline: 2px solid var(--accent); outline-offset: 3px",
+      "purpose": "Global :focus-visible; no radius."
+    },
+    "bands": {
+      "source": "src/app/globals.css @layer base",
+      "headerRule": "body:has([data-top=<band>]) .site-header takes the band's tokens; header is opaque bg-paper",
+      "band-saffron": {
+        "usedOn": "home hero (WalletAuditPanel, data-top)",
+        "tokens": {
+          "--paper": "#f3c332",
+          "--paper-deep": "#e8b622",
+          "--ink-2": "#352f1d",
+          "--ink-3": "#4d4221",
+          "--rule": "rgb(23 26 46 / 0.24)",
+          "--safe": "#1d4a31",
+          "--caution": "#5a3606",
+          "--risk": "#7d1d10"
+        }
+      },
+      "band-ultramarine": {
+        "usedOn": "home 'Get paid' section; all of /invoice/new (data-top)",
+        "tokens": {
+          "--paper": "#2a3ac2",
+          "--paper-deep": "#2333ac",
+          "--ink": "#f7f1e3",
+          "--ink-2": "#e2e4fb",
+          "--ink-3": "#bcc3f4",
+          "--rule": "rgb(247 241 227 / 0.3)",
+          "--accent": "#f3c332",
+          "--accent-press": "#ffd96a",
+          "--on-accent": "#171a2e",
+          "--stamp": "#ffbdb0",
+          "--safe": "#a8ecc3",
+          "--caution": "#ffd98a",
+          "--risk": "#ffbdb0",
+          "color-scheme": "dark"
+        }
+      },
+      "band-jade": {
+        "usedOn": "/pay (data-top)",
+        "tokens": {
+          "--paper": "#b9e4c9",
+          "--paper-deep": "#a8dabb",
+          "--ink-2": "#2d3b37",
+          "--ink-3": "#3f5048",
+          "--rule": "rgb(23 26 46 / 0.2)",
+          "--stamp": "#b3301a",
+          "--safe": "#1d5236",
+          "--caution": "#6b4108",
+          "--risk": "#8f2314"
+        }
+      },
+      "contrastFloor": "Every text ink >= 4.9:1 on its band and its paper-deep; lowest is ink-3 on ultramarine at 4.93:1."
+    },
+    "motionColorSource": "src/lib/theme.ts exports var(--token) strings; Motion resolves them on the animated element, so hovers inside a band use that band's inks."
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one blue action that moves a step forward; Motion deepens the fill and nudges the arrow.",
+      "html": "<button class=\"ds-btn-primary\">Audit wallet <span class=\"ds-btn-arrow\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2.5 8h11M9 3.5 13.5 8 9 12.5\"/></svg></span></button>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-btn-primary { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 24px; border: 0; border-radius: 2px; background: var(--accent); color: var(--on-accent); font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 15px; font-weight: 500; cursor: pointer; transition: background-color 220ms cubic-bezier(0.16,1,0.3,1), transform 220ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-arrow { display: inline-flex; transition: transform 220ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover, .ds-btn-primary:focus-visible { background: var(--accent-press); } .ds-btn-primary:hover .ds-btn-arrow, .ds-btn-primary:focus-visible .ds-btn-arrow { transform: translateX(3px); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:disabled { background: var(--paper-deep); color: var(--ink-3); cursor: not-allowed; }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Secondary action as a ruled outline; washes to Deep Paper and turns blue on hover.",
+      "html": "<button class=\"ds-btn-quiet\">Copy link</button>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-btn-quiet { display: inline-flex; align-items: center; height: 48px; padding: 0 24px; border: 1px solid var(--ink); border-radius: 2px; background: var(--paper); color: var(--ink); font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 15px; font-weight: 500; cursor: pointer; transition: background-color 220ms cubic-bezier(0.16,1,0.3,1), color 220ms cubic-bezier(0.16,1,0.3,1), border-color 220ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-quiet:hover, .ds-btn-quiet:focus-visible { background: var(--paper-deep); color: var(--accent); border-color: var(--accent); } .ds-btn-quiet:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; } .ds-btn-quiet:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Ink Link",
+      "kind": "custom",
+      "refersTo": "ink-link",
+      "description": "Every text link: a resting hairline underline, colour shifts one step and an ink rule draws from the left on hover and focus.",
+      "html": "<a class=\"ds-ink-link\" href=\"#\"><span class=\"ds-ink-label\">Create invoice</span><span class=\"ds-ink-icon\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2.5 8h11M9 3.5 13.5 8 9 12.5\"/></svg></span></a>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-ink-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); text-decoration: none; font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 16px; font-weight: 500; transition: color 300ms cubic-bezier(0.16,1,0.3,1); } .ds-ink-label { position: relative; } .ds-ink-label::before, .ds-ink-label::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 1px; } .ds-ink-label::before { background: var(--rule); } .ds-ink-label::after { background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform 300ms cubic-bezier(0.16,1,0.3,1); } .ds-ink-icon { display: inline-flex; transition: transform 300ms cubic-bezier(0.16,1,0.3,1); } .ds-ink-link:hover, .ds-ink-link:focus-visible { color: var(--accent-press); } .ds-ink-link:hover .ds-ink-label::after, .ds-ink-link:focus-visible .ds-ink-label::after { transform: scaleX(1); } .ds-ink-link:hover .ds-ink-icon, .ds-ink-link:focus-visible .ds-ink-icon { transform: translateX(2px); } .ds-ink-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }"
+    },
+    {
+      "name": "Payee Line",
+      "kind": "input",
+      "refersTo": "payee-line",
+      "description": "A field that is the rule it is written on; turns blue and thickens on focus.",
+      "html": "<input class=\"ds-payee-line\" placeholder=\"Paste any Solana wallet address\" />",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-payee-line { width: 100%; height: 48px; border: 0; border-bottom: 1px solid var(--ink); border-radius: 0; background: transparent; padding: 0 2px; color: var(--ink); caret-color: var(--accent); font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 16px; transition: border-color 200ms cubic-bezier(0.16,1,0.3,1), box-shadow 200ms cubic-bezier(0.16,1,0.3,1); } .ds-payee-line::placeholder { color: var(--ink-3); opacity: 1; } .ds-payee-line:hover { border-bottom-color: var(--accent); } .ds-payee-line:focus { outline: none; border-bottom-color: var(--accent); box-shadow: 0 1px 0 0 var(--accent); }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "description": "Sticky hairline header: Besley wordmark, nav InkLinks, network label.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-mark\" href=\"#\">SafeSettle</a><a class=\"ds-nav-link ds-nav-active\" href=\"#\">Audit</a><a class=\"ds-nav-link\" href=\"#\">Create invoice</a><span class=\"ds-nav-net\"><span class=\"ds-dot\"></span>Devnet</span></nav>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-nav { display: flex; align-items: center; gap: 28px; height: 72px; padding: 0 40px; background: var(--paper); border-bottom: 1px solid var(--rule); font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; } .ds-nav-mark { margin-right: 20px; font-family: Besley, ui-serif, Georgia, serif; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; transition: color 300ms cubic-bezier(0.16,1,0.3,1); } .ds-nav-mark:hover, .ds-nav-mark:focus-visible { color: var(--accent); } .ds-nav-link { position: relative; font-size: 15px; color: var(--ink-2); text-decoration: none; transition: color 300ms cubic-bezier(0.16,1,0.3,1); } .ds-nav-link::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform 300ms cubic-bezier(0.16,1,0.3,1); } .ds-nav-link:hover, .ds-nav-link:focus-visible { color: var(--ink); } .ds-nav-link:hover::after, .ds-nav-link:focus-visible::after, .ds-nav-active::after { transform: scaleX(1); } .ds-nav-active { color: var(--accent); } .ds-nav-net { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); } .ds-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--caution); }"
+    },
+    {
+      "name": "Wallet Menu",
+      "kind": "custom",
+      "description": "Connected wallet as a quiet mono button opening a ruled menu; items wash to Deep Paper and turn blue.",
+      "html": "<div class=\"ds-wmenu\"><button class=\"ds-wmenu-trigger\" aria-haspopup=\"menu\" aria-expanded=\"true\">7xKX..9fQa</button><ul class=\"ds-wmenu-list\" role=\"menu\"><li role=\"none\"><button role=\"menuitem\">Copy address</button></li><li role=\"none\"><button role=\"menuitem\">Change wallet</button></li><li role=\"none\"><button role=\"menuitem\">Disconnect</button></li></ul></div>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-wmenu { position: relative; display: inline-block; padding-bottom: 150px; } .ds-wmenu-trigger { height: 40px; padding: 0 16px; border: 1px solid var(--ink); border-radius: 2px; background: transparent; color: var(--ink); font-family: ui-monospace, \"SF Mono\", \"Cascadia Mono\", Menlo, Consolas, monospace; font-size: 13px; cursor: pointer; transition: background-color 220ms cubic-bezier(0.16,1,0.3,1), color 220ms cubic-bezier(0.16,1,0.3,1), border-color 220ms cubic-bezier(0.16,1,0.3,1); } .ds-wmenu-trigger:hover, .ds-wmenu-trigger:focus-visible { background: var(--paper-deep); color: var(--accent); border-color: var(--accent); } .ds-wmenu-list { position: absolute; top: 48px; left: 0; width: 192px; margin: 0; padding: 4px 0; list-style: none; background: var(--paper); border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); box-shadow: 0 16px 32px -16px rgb(23 26 46 / 0.35); } .ds-wmenu-list button { display: block; width: 100%; height: 44px; padding: 0 16px; border: 0; background: transparent; color: var(--ink); text-align: left; font-family: \"Schibsted Grotesk\", ui-sans-serif, system-ui, sans-serif; font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color 220ms cubic-bezier(0.16,1,0.3,1), color 220ms cubic-bezier(0.16,1,0.3,1); } .ds-wmenu-list button:hover, .ds-wmenu-list button:focus-visible { background: var(--paper-deep); color: var(--accent); outline: none; }"
+    },
+    {
+      "name": "Spendability Mark",
+      "kind": "chip",
+      "description": "A marked word, not a pill: state dot plus the state word in its state ink.",
+      "html": "<span class=\"ds-mark ds-safe\"><i></i>Safe</span> <span class=\"ds-mark ds-caution\"><i></i>High slippage</span> <span class=\"ds-mark ds-risk\"><i></i>Risky / illiquid</span>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-mark { display: inline-flex; align-items: center; gap: 8px; margin-right: 20px; font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 13px; font-weight: 500; white-space: nowrap; } .ds-mark i { width: 7px; height: 7px; border-radius: 9999px; background: currentColor; } .ds-safe { color: var(--safe); } .ds-caution { color: var(--caution); } .ds-risk { color: var(--risk); }"
+    },
+    {
+      "name": "Headline Amount",
+      "kind": "custom",
+      "description": "The signature: the amount in Besley figures, then in words on a dashed rule.",
+      "html": "<div class=\"ds-amount\"><p class=\"ds-amount-fig\">1,250.00 <span>USDC</span></p><p class=\"ds-amount-words\">One thousand two hundred fifty USDC and no cents</p></div>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-amount { max-width: 560px; } .ds-amount-fig { margin: 0; font-family: Besley, ui-serif, Georgia, serif; font-size: 72px; font-weight: 500; line-height: 0.9; letter-spacing: -0.03em; color: var(--ink); font-variant-numeric: tabular-nums lining-nums; } .ds-amount-fig span { font-size: 0.32em; font-weight: 400; letter-spacing: 0; color: var(--ink-2); } .ds-amount-words { margin: 20px 0 0; padding-top: 12px; border-top: 1px dashed var(--ink-3); font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 15px; color: var(--ink-2); }"
+    },
+    {
+      "name": "Ruled Rows",
+      "kind": "custom",
+      "description": "Label-left, figure-right rows separated by hairlines; the system's replacement for cards.",
+      "html": "<dl class=\"ds-rows\"><div><dt>Realized PnL</dt><dd class=\"ds-up\">+$412.08</dd></div><div><dt>Unrealized PnL</dt><dd class=\"ds-down\">-$1,930.55</dd></div></dl>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-rows { margin: 0; max-width: 480px; } .ds-rows div { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 16px 0; border-bottom: 1px solid var(--rule); } .ds-rows dt { font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 14px; color: var(--ink-2); } .ds-rows dd { margin: 0; font-family: Besley, ui-serif, Georgia, serif; font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums lining-nums; color: var(--ink); } .ds-rows .ds-up { color: var(--safe); } .ds-rows .ds-down { color: var(--risk); }"
+    },
+    {
+      "name": "Paid Stamp",
+      "kind": "custom",
+      "description": "Paid is stamped onto the invoice in stamp vermilion; nothing is removed.",
+      "html": "<span class=\"ds-stamp\">Paid</span>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-stamp { display: inline-block; transform: rotate(-4deg); border: 2px solid currentColor; outline: 1px solid currentColor; outline-offset: 2px; padding: 2px 12px 0; color: var(--stamp); font-family: Besley, ui-serif, Georgia, serif; font-size: 20px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; mix-blend-mode: multiply; }"
+    },
+    {
+      "name": "Perforation",
+      "kind": "custom",
+      "description": "The dashed line between an invoice and the payer's part.",
+      "html": "<div class=\"ds-perf-wrap\"><p>Invoice</p><div class=\"ds-perforation\"></div><p>Payer's part</p></div>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-perf-wrap { max-width: 480px; font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; font-size: 13px; color: var(--ink-3); } .ds-perforation { height: 0; border-top: 1px dashed var(--ink-3); margin: 16px 0; }"
+    },
+    {
+      "name": "Denomination Bands",
+      "kind": "custom",
+      "description": "The three band classes re-declare the ink tokens; the same primary button and link re-ink themselves inside each.",
+      "html": "<div class=\"ds-bands\"><section class=\"ds-band ds-saffron\"><p>Saffron</p><button class=\"ds-b-btn\">Audit wallet</button> <a class=\"ds-b-link\" href=\"#\">Learn more</a></section><section class=\"ds-band ds-ultra\"><p>Ultramarine</p><button class=\"ds-b-btn\">Create invoice</button> <a class=\"ds-b-link\" href=\"#\">Learn more</a></section><section class=\"ds-band ds-jade\"><p>Jade</p><button class=\"ds-b-btn\">Pay</button> <a class=\"ds-b-link\" href=\"#\">Learn more</a></section></div>",
+      "css": ":host, .ds-root { --paper: #f7f1e3; --paper-deep: #eee5d0; --ink: #171a2e; --ink-2: #3e4058; --ink-3: #5b5d72; --rule: #d9cfb9; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; --stamp: #c93a20; --safe: #2a6544; --caution: #845510; --risk: #a12a1c; } .ds-bands { display: grid; gap: 0; font-family: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; } .ds-band { --ink: #171a2e; --accent: #2539b5; --accent-press: #1a2a8c; --on-accent: #f7f1e3; padding: 24px; background: var(--paper); color: var(--ink); border-bottom: 1px solid var(--rule); } .ds-band p { margin: 0 0 12px; font-family: Besley, ui-serif, Georgia, serif; font-size: 22px; font-weight: 500; } .ds-saffron { --paper: #f3c332; --paper-deep: #e8b622; --ink-2: #352f1d; --rule: rgb(23 26 46 / 0.24); } .ds-ultra { --paper: #2a3ac2; --paper-deep: #2333ac; --ink: #f7f1e3; --ink-2: #e2e4fb; --rule: rgb(247 241 227 / 0.3); --accent: #f3c332; --accent-press: #ffd96a; --on-accent: #171a2e; } .ds-jade { --paper: #b9e4c9; --paper-deep: #a8dabb; --ink-2: #2d3b37; --rule: rgb(23 26 46 / 0.2); } .ds-b-btn { height: 40px; padding: 0 16px; border: 0; border-radius: 2px; background: var(--accent); color: var(--on-accent); font: 500 15px 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: background-color 220ms cubic-bezier(0.16,1,0.3,1); } .ds-b-btn:hover, .ds-b-btn:focus-visible { background: var(--accent-press); } .ds-b-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; } .ds-b-link { margin-left: 16px; color: var(--ink-2); font-size: 15px; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; transition: color 300ms cubic-bezier(0.16,1,0.3,1), text-decoration-color 300ms; } .ds-b-link:hover, .ds-b-link:focus-visible { color: var(--ink); text-decoration-color: currentColor; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Printed Like Currency",
+    "overview": "Banknote stationery: warm note-paper, navy ink, hairline rules doing all the organising, and each page printed in its own denomination colour, chosen far apart on the wheel so no two pages read alike. Saffron for the audit, ultramarine for invoicing, jade for paying. An audit reads like a statement, an invoice like a cheque, so the largest thing on a surface is an amount in a Clarendon serif, repeated beneath itself in words. No tiles, no cards, no glow. Motion is quiet and pen-like.",
+    "keyCharacteristics": [
+      "Ruled, not boxed; flat colour, no gradients.",
+      "Three denomination bands that re-ink everything inside them; one action colour per band.",
+      "Every headline amount in figures and in words; a dashed perforation between invoice and payer; Paid is a vermilion stamp.",
+      "Besley for display and figures, Schibsted Grotesk for UI, mono for machine strings only.",
+      "Motion hover on every link and button, coloured from CSS variables; one GSAP scroll animation."
+    ],
+    "rules": [
+      {
+        "name": "The One Action Colour Rule",
+        "body": "Each band has exactly one action colour (blue on cream, saffron and jade; saffron on ultramarine), used only for what you can press or what just settled.",
+        "section": "colors"
+      },
+      {
+        "name": "The Denomination Rule",
+        "body": "A page or major section is printed in one band colour from the class set; a new ground is a new band class with its full ink set, never a one-off fill.",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Floor Rule",
+        "body": "Every text ink is at least 4.9:1 on its band and on its band's deep paper.",
+        "section": "colors"
+      },
+      {
+        "name": "The State Ink Rule",
+        "body": "State colours never decorate or fill, and always travel with a word.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Gradient Rule",
+        "body": "Every colour is flat.",
+        "section": "colors"
+      },
+      {
+        "name": "The Figures-and-Words Rule",
+        "body": "Every headline amount appears twice: in Besley figures, then in words (`src/lib/words.ts`) on a dashed Tertiary Ink rule, in ui or small, Secondary Ink.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Figures Rule",
+        "body": "Numbers in columns and ruled rows use tabular lining numerals. Negatives use U+2212; invoice amounts in cheque form (\"1,250.50\"); pool sizes compact.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono-for-Machines Rule",
+        "body": "Mono is only for addresses, mints, signatures, IDs and links.",
+        "section": "typography"
+      },
+      {
+        "name": "The Ruled-Not-Boxed Rule",
+        "body": "Space, type and 1px lines organise everything; no boxes, panels or card grids.",
+        "section": "layout"
+      },
+      {
+        "name": "The Fixed Columns Rule",
+        "body": "Loading, empty, filled and paid states occupy the same grid cells.",
+        "section": "layout"
+      },
+      {
+        "name": "The Paper-Is-Flat Rule",
+        "body": "Nothing on the page casts a shadow; only layers that float over it take one soft drop.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** state every headline amount in figures and in words on a dashed rule.",
+      "**Do** colour through the ink tokens so a band can re-ink the component.",
+      "**Do** use the `--text-*` tokens; add a token rather than an arbitrary size.",
+      "**Do** route every link and button hover through Button, InkLink or Motion variants.",
+      "**Do** mark new rules with `data-draw` inside DrawRules."
+    ],
+    "donts": [
+      "**Don't** use gradients.",
+      "**Don't** use boxes, panels, tiles or card grids.",
+      "**Don't** add a second action colour within a band or use it for decoration.",
+      "**Don't** hard-code a hex in a component or in theme.ts; add or re-declare a token in globals.css.",
+      "**Don't** fade a disabled button with opacity; use the off variant.",
+      "**Don't** use Inter, Arial or a system face for display.",
+      "**Don't** add a second scroll-driven animation.",
+      "**Don't** use dashed lines beyond the perforation and the words rule.",
+      "**Don't** add shadows to anything that sits on the page."
+    ]
+  }
+}

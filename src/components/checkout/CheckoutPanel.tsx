@@ -1,0 +1,578 @@
+"use client";
+
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { VersionedTransaction } from "@solana/web3.js";
+import { motion, type Variants } from "motion/react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { SafetyBadge } from "@/components/audit/SafetyBadge";
+import { Button } from "@/components/ui/Button";
+import { ArrowRight, ArrowUpRight, Check, Warning } from "@/components/ui/Icon";
+import { InkLink } from "@/components/ui/InkLink";
+import { WalletButton } from "@/components/wallet/WalletButton";
+import { INK } from "@/lib/theme";
+import { callApi } from "@/lib/api/client";
+import { formatPct, formatTokenAmount, formatUsdcAmount } from "@/lib/format";
+import { baseUnitsToUiNumber } from "@/lib/solana/amounts";
+import { getSolanaNetwork } from "@/lib/solana/connection";
+import { solscanTxUrl } from "@/lib/solana/explorer";
+import type { ApiFailure, ApiResponse } from "@/types/api";
+import type { CheckoutHoldingsResult, CheckoutToken } from "@/types/checkout";
+import { BASE58_SIGNATURE_REGEX } from "@/types/common";
+import type { ConfirmPaymentResult, PaymentInvoice } from "@/types/invoice";
+import type { SwapBuildResult, SwapQuoteResult } from "@/types/swap";
+import { InvoiceSummary } from "./InvoiceSummary";
+import { TokenPicker } from "./TokenPicker";
+
+const SLIPPAGE_OPTIONS_BPS = [50, 100, 200] as const;
+const QUOTE_REFRESH_MS = 30_000;
+const VERIFY_ATTEMPTS = 4;
+const VERIFY_RETRY_MS = 2_000;
+
+type HoldingsEntry = { key: string; result: ApiResponse<CheckoutHoldingsResult> };
+type QuoteEntry = { key: string; mint: string; slippageBps: number; result: ApiResponse<SwapQuoteResult> };
+
+type PayState =
+  | { phase: "idle" }
+  | { phase: "building" | "signing" }
+  | { phase: "confirming" | "verifying"; signature: string }
+  | { phase: "error"; message: string; signature: string | null };
+
+const PAY_LABELS = {
+  building: "Preparing transaction…",
+  signing: "Approve the payment in your wallet…",
+  confirming: "Confirming on Solana…",
+  verifying: "Verifying the payment…",
+} as const;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function base64ToBytes(b64: string): Uint8Array {
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+function failureMessage(failure: ApiFailure): string {
+  const reasons = failure.error.issues?.filter((i) => i.path === "safety").map((i) => i.message) ?? [];
+  return reasons.length > 0 ? `${failure.error.message} ${reasons.join(" ")}` : failure.error.message;
+}
+
+function walletErrorMessage(error: unknown): string {
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  if (/reject|cancel|denied|declined/i.test(text)) return "You cancelled the payment in your wallet. Nothing was sent.";
+  return "Your wallet could not send the transaction. Nothing was sent. Try again.";
+}
+
+function amount(raw: string, decimals: number): string {
+  return formatTokenAmount(baseUnitsToUiNumber(raw, decimals));
+}
+
+export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoice }) {
+  const network = getSolanaNetwork();
+  const { connection } = useConnection();
+  const { publicKey, sendTransaction } = useWallet();
+  const payer = publicKey?.toBase58() ?? null;
+
+  const [invoice, setInvoice] = useState(initialInvoice);
+  const [holdingsNonce, setHoldingsNonce] = useState(0);
+  const [holdings, setHoldings] = useState<HoldingsEntry | null>(null);
+  const [selectedMint, setSelectedMint] = useState<string | null>(null);
+  const [slippageBps, setSlippageBps] = useState<number>(SLIPPAGE_OPTIONS_BPS[0]);
+  const [quoteNonce, setQuoteNonce] = useState(0);
+  const [quote, setQuote] = useState<QuoteEntry | null>(null);
+  const [acceptedFor, setAcceptedFor] = useState<string | null>(null);
+  const [pay, setPay] = useState<PayState>({ phase: "idle" });
+
+  const pending = invoice.status === "PENDING";
+  const amountLabel = formatUsdcAmount(invoice.amountUsdc);
+  const busy = pay.phase !== "idle" && pay.phase !== "error";
+
+  // ── Holdings (keyed by wallet + reload nonce; loading is derived, not stored) ──
+  const holdingsKey = payer && pending ? `${payer}:${holdingsNonce}` : null;
+  useEffect(() => {
+    if (!holdingsKey || !payer) return;
+    const controller = new AbortController();
+    callApi<CheckoutHoldingsResult>(`/api/checkout/holdings?wallet=${encodeURIComponent(payer)}`, {
+      signal: controller.signal,
+    })
+      .then((result) => setHoldings({ key: holdingsKey, result }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [holdingsKey, payer]);
+
+  const holdingsReady = holdings && holdings.key === holdingsKey ? holdings.result : null;
+  const tokens = holdingsReady?.ok ? holdingsReady.data.tokens : [];
+  const selectedToken: CheckoutToken | null =
+    (payer && tokens.find((t) => t.mint === selectedMint)) || null;
+
+  // ── Quote (refreshes every 30s while idle) ──
+  const quoteKey =
+    payer && selectedToken && pending ? `${payer}:${selectedToken.mint}:${slippageBps}:${quoteNonce}` : null;
+  const quoteMint = selectedToken?.mint ?? null;
+  useEffect(() => {
+    if (!quoteKey || !payer || !quoteMint) return;
+    const controller = new AbortController();
+    callApi<SwapQuoteResult>("/api/swap/quote", {
+      json: { invoiceId: invoice.id, payerWallet: payer, inputMint: quoteMint, slippageBps },
+      signal: controller.signal,
+    })
+      .then((result) => setQuote({ key: quoteKey, mint: quoteMint, slippageBps, result }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [quoteKey, payer, quoteMint, slippageBps, invoice.id]);
+
+  useEffect(() => {
+    if (!quoteMint || busy) return;
+    const id = setInterval(() => setQuoteNonce((n) => n + 1), QUOTE_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [quoteMint, busy]);
+
+  const shownQuote = quote && quote.mint === quoteMint && quote.slippageBps === slippageBps ? quote : null;
+  const refreshing = quoteKey !== null && shownQuote?.key !== quoteKey;
+  const q = shownQuote?.result.ok ? shownQuote.result.data : null;
+  const accepted = acceptedFor !== null && acceptedFor === quoteMint;
+  const insufficient = q && selectedToken ? BigInt(selectedToken.balanceRaw) < BigInt(q.maxInputAmountRaw) : false;
+  const needsConfirm = q?.safetyStatus === "HIGH_SLIPPAGE";
+  const canPay = Boolean(q && !refreshing && !insufficient && (!needsConfirm || accepted) && !busy);
+
+  // ── Payment ──
+  async function verify(signature: string) {
+    setPay({ phase: "verifying", signature });
+    for (let attempt = 1; attempt <= VERIFY_ATTEMPTS; attempt++) {
+      const res = await callApi<ConfirmPaymentResult>("/api/invoice/confirm", {
+        json: { invoiceId: invoice.id, signature },
+      });
+      if (!res.ok) {
+        setPay({ phase: "error", message: res.error.message, signature });
+        return;
+      }
+      if (res.data.state === "PAID") {
+        setInvoice(res.data.invoice);
+        setPay({ phase: "idle" });
+        return;
+      }
+      if (attempt < VERIFY_ATTEMPTS) await sleep(VERIFY_RETRY_MS);
+    }
+    setPay({
+      phase: "error",
+      message: "The payment was sent but Solana hasn't confirmed it yet. Check again in a few seconds.",
+      signature,
+    });
+  }
+
+  async function payNow() {
+    if (!payer || !q) return;
+    setPay({ phase: "building" });
+    const build = await callApi<SwapBuildResult>("/api/swap/build", {
+      json:
+        q.kind === "swap"
+          ? { kind: "swap", invoiceId: invoice.id, payerWallet: payer, quote: q.quote, acceptHighSlippage: accepted }
+          : { kind: "direct", invoiceId: invoice.id, payerWallet: payer },
+    });
+    if (!build.ok) {
+      setPay({ phase: "error", message: failureMessage(build), signature: null });
+      if (build.error.code === "CONFLICT") setHoldingsNonce((n) => n + 1);
+      else setQuoteNonce((n) => n + 1);
+      return;
+    }
+
+    let signature: string;
+    try {
+      setPay({ phase: "signing" });
+      const tx = VersionedTransaction.deserialize(base64ToBytes(build.data.swapTransactionBase64));
+      signature = await sendTransaction(tx, connection, { maxRetries: 3 });
+    } catch (error) {
+      console.error("[checkout] send failed", error);
+      setPay({ phase: "error", message: walletErrorMessage(error), signature: null });
+      return;
+    }
+
+    setPay({ phase: "confirming", signature });
+    try {
+      const res = await connection.confirmTransaction(
+        { signature, blockhash: build.data.recentBlockhash, lastValidBlockHeight: build.data.lastValidBlockHeight },
+        "confirmed",
+      );
+      if (res.value.err) {
+        setPay({
+          phase: "error",
+          message: "The transaction failed on-chain. Only the network fee was spent. Refresh the quote and try again.",
+          signature,
+        });
+        return;
+      }
+    } catch (error) {
+      // Expired blockhash or RPC trouble: the server-side check is still authoritative.
+      console.warn("[checkout] client confirmation inconclusive", error);
+    }
+    await verify(signature);
+  }
+
+  // ── Render ──
+  if (!pending) {
+    return (
+      <Sheet
+        invoice={<InvoiceSummary invoice={invoice} network={network} />}
+        payer={
+          <section aria-live="polite">
+            <p className="inline-flex h-9 items-center gap-2 rounded-md bg-plate-safe px-3 text-ui font-semibold text-on-plate-safe">
+              <Check size={16} />
+              Payment received
+            </p>
+            <p className="mt-3 max-w-[48ch] text-ui leading-relaxed text-ink-2">
+              {amountLabel} USDC was delivered to {invoice.merchantName}&apos;s wallet and verified on-chain.
+            </p>
+            {invoice.settlementSignature ? (
+              <div className="mt-6 text-ui">
+                <InkLink
+                  href={solscanTxUrl(invoice.settlementSignature, network)}
+                  external
+                  tone="accent"
+                  icon={<ArrowUpRight size={14} />}
+                  className="font-medium"
+                >
+                  View transaction on Solscan
+                </InkLink>
+              </div>
+            ) : null}
+          </section>
+        }
+      />
+    );
+  }
+
+  return (
+    <Sheet
+      invoice={<InvoiceSummary invoice={invoice} network={network} />}
+      payer={
+        <>
+          {!payer ? (
+            <section className="flex flex-col items-start gap-6">
+              <div>
+                <p className="sign text-heading-sm leading-tight">Connect a wallet to pay</p>
+                <p className="mt-2 max-w-[48ch] text-ui leading-relaxed text-ink-2">
+                  Pay with SOL, USDC or any liquid token you hold. It is swapped so the merchant receives exactly{" "}
+                  {amountLabel} USDC.
+                </p>
+              </div>
+              <WalletButton />
+            </section>
+          ) : (
+            <section>
+              <StepHead
+                n={1}
+                title="Pay with"
+                action={
+                  <InkLink onClick={() => setHoldingsNonce((n) => n + 1)} disabled={busy || !holdingsReady}>
+                    Reload balances
+                  </InkLink>
+                }
+              />
+
+              <div className="mt-4">
+                {!holdingsReady ? (
+                  <div className="space-y-2" aria-label="Loading balances">
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="flex h-[60px] items-center gap-4 rounded-lg border border-rule px-4">
+                        <div className="hall-pulse size-8 rounded-full bg-paper-sunk" />
+                        <div className="hall-pulse h-3 w-40 rounded bg-paper-sunk" />
+                      </div>
+                    ))}
+                  </div>
+                ) : !holdingsReady.ok ? (
+                  <Alert>{holdingsReady.error.message}</Alert>
+                ) : (
+                  <>
+                    {holdingsReady.data.warnings.map((w) => (
+                      <p key={w} className="mb-3 text-label text-ink-3">
+                        {w}
+                      </p>
+                    ))}
+                    <TokenPicker
+                      tokens={tokens}
+                      selectedMint={selectedToken?.mint ?? null}
+                      onSelect={(mint) => {
+                        setSelectedMint(mint);
+                        if (pay.phase === "error") setPay({ phase: "idle" });
+                      }}
+                      disabled={busy}
+                    />
+                  </>
+                )}
+              </div>
+
+              {selectedToken ? (
+                <QuotePanel
+                  token={selectedToken}
+                  entry={shownQuote}
+                  refreshing={refreshing}
+                  slippageBps={slippageBps}
+                  onSlippage={setSlippageBps}
+                  onRefresh={() => setQuoteNonce((n) => n + 1)}
+                  insufficient={insufficient}
+                  accepted={accepted}
+                  onAccept={(v) => setAcceptedFor(v ? selectedToken.mint : null)}
+                  busy={busy}
+                />
+              ) : null}
+
+              {selectedToken ? (
+                <div className="mt-10">
+                  <Button onClick={() => void payNow()} disabled={!canPay} size="lg" arrow={!busy} className="w-full">
+                    {busy ? PAY_LABELS[pay.phase as keyof typeof PAY_LABELS] : `Pay ${amountLabel} USDC`}
+                  </Button>
+                </div>
+              ) : null}
+
+              <div aria-live="polite" className="mt-5">
+                {pay.phase === "confirming" || pay.phase === "verifying" ? (
+                  <p className="text-small text-ink-2">
+                    Sent.{" "}
+                    <InkLink href={solscanTxUrl(pay.signature, network)} external tone="ink" icon={<ArrowUpRight size={13} />}>
+                      Track it on Solscan
+                    </InkLink>
+                  </p>
+                ) : null}
+                {pay.phase === "error" ? (
+                  <Alert>
+                    <p>{pay.message}</p>
+                    {pay.signature ? (
+                      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+                        <InkLink onClick={() => void verify(pay.signature as string)} tone="ink" className="font-medium">
+                          Check again
+                        </InkLink>
+                        <InkLink
+                          href={solscanTxUrl(pay.signature, network)}
+                          external
+                          tone="ink"
+                          icon={<ArrowUpRight size={13} />}
+                        >
+                          View on Solscan
+                        </InkLink>
+                      </div>
+                    ) : null}
+                  </Alert>
+                ) : null}
+              </div>
+            </section>
+          )}
+
+          <VerifyBySignature disabled={busy} onVerify={(sig) => void verify(sig)} />
+        </>
+      }
+    />
+  );
+}
+
+/** Invoice on the left; the payer's part beside it. */
+function Sheet({ invoice, payer }: { invoice: ReactNode; payer: ReactNode }) {
+  return (
+    <div className="grid gap-y-6 lg:grid-cols-12 lg:gap-x-8">
+      <div className="lg:col-span-5">
+        <div className="lg:sticky lg:top-24">{invoice}</div>
+      </div>
+      <div className="rounded-xl border border-rule p-6 md:p-8 lg:col-span-7 lg:self-start">{payer}</div>
+    </div>
+  );
+}
+
+function StepHead({ n, title, action }: { n: number; title: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <h2 className="flex items-center gap-3 text-title font-bold">
+        <span className="figures flex size-7 items-center justify-center rounded-full bg-ink text-small text-on-accent">
+          {n}
+        </span>
+        {title}
+      </h2>
+      {action ? <div className="text-label">{action}</div> : null}
+    </div>
+  );
+}
+
+function Alert({ children }: { children: ReactNode }) {
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-lg border border-risk/35 bg-plate-risk/5 px-4 py-3 text-small text-risk">
+      <Warning size={16} className="mt-[2px] shrink-0" />
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function QuotePanel({
+  token,
+  entry,
+  refreshing,
+  slippageBps,
+  onSlippage,
+  onRefresh,
+  insufficient,
+  accepted,
+  onAccept,
+  busy,
+}: {
+  token: CheckoutToken;
+  entry: QuoteEntry | null;
+  refreshing: boolean;
+  slippageBps: number;
+  onSlippage: (bps: number) => void;
+  onRefresh: () => void;
+  insufficient: boolean;
+  accepted: boolean;
+  onAccept: (accepted: boolean) => void;
+  busy: boolean;
+}) {
+  const result = entry?.result ?? null;
+  const q = result?.ok ? result.data : null;
+
+  return (
+    <div className="mt-8 border-t border-rule pt-8">
+      <StepHead
+        n={2}
+        title={q?.kind === "direct" ? "Direct USDC transfer" : "Swap quote · Jupiter exact-out"}
+        action={
+          <div className="flex items-center gap-5">
+            {q?.kind !== "direct" ? (
+              <label className="flex items-center gap-2 text-ink-2">
+                Max slippage
+                <select
+                  value={slippageBps}
+                  onChange={(e) => onSlippage(Number(e.target.value))}
+                  disabled={busy}
+                  className="figures h-8 cursor-pointer rounded-md border-[1.5px] border-rule-strong bg-paper px-2 text-ink transition-colors duration-300 hover:border-ink focus:border-ink focus:outline-none"
+                >
+                  {SLIPPAGE_OPTIONS_BPS.map((bps) => (
+                    <option key={bps} value={bps}>
+                      {bps / 100}%
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <InkLink onClick={onRefresh} disabled={busy || refreshing}>
+              {refreshing ? "Updating…" : "Refresh"}
+            </InkLink>
+          </div>
+        }
+      />
+
+      <div className="mt-4 rounded-lg border border-rule p-5">
+        {!result ? (
+          <div className="hall-pulse h-14 w-full rounded bg-paper-deep" aria-label="Loading quote" />
+        ) : !result.ok ? (
+          <Alert>{failureMessage(result)}</Alert>
+        ) : q ? (
+          <div className={`transition-opacity duration-300 ${refreshing ? "opacity-55" : ""}`}>
+            <p className="figures sign text-heading leading-none">
+              {q.kind === "direct" ? "" : "≈ "}
+              {amount(q.inputAmountRaw, token.decimals)}{" "}
+              <span className="text-body font-normal tracking-normal text-ink-2">{token.symbol}</span>
+            </p>
+            {q.kind === "swap" ? (
+              <dl className="figures mt-5 text-small">
+                <div className="flex items-baseline justify-between gap-4 border-t border-rule py-2.5">
+                  <dt className="text-ink-2">Maximum spend</dt>
+                  <dd className="text-right">
+                    {amount(q.maxInputAmountRaw, token.decimals)} {token.symbol}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-4 border-t border-rule py-2.5">
+                  <dt className="text-ink-2">Price impact</dt>
+                  <dd className="text-right">{formatPct(q.priceImpactPct, 2).replace("+", "")}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-t border-rule pt-3">
+                  <dt className="text-ink-2">Spendability</dt>
+                  <dd className="flex justify-end">
+                    <SafetyBadge status={q.safetyStatus} />
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
+
+            {q.safetyReasons.length > 0 ? (
+              <ul className="mt-4 list-disc space-y-1 pl-5 text-label text-ink-2 marker:text-ink-3">
+                {q.safetyReasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            ) : null}
+
+            {q.safetyStatus === "HIGH_SLIPPAGE" ? (
+              <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-lg border border-plate-caution/70 bg-plate-caution/10 px-4 py-3 text-small leading-relaxed text-ink">
+                <input
+                  type="checkbox"
+                  checked={accepted}
+                  onChange={(e) => onAccept(e.target.checked)}
+                  disabled={busy}
+                  className="mt-[3px] size-4 shrink-0 cursor-pointer accent-ink"
+                />
+                <span>
+                  I understand this token may cost noticeably more than its market price, up to{" "}
+                  {amount(q.maxInputAmountRaw, token.decimals)} {token.symbol}.
+                </span>
+              </label>
+            ) : null}
+
+            {insufficient ? (
+              <p className="mt-4 text-small text-risk">
+                Not enough {token.symbol}: you hold {formatTokenAmount(token.balanceUi)}
+                {token.isNativeSol ? " (after keeping 0.01 SOL for fees)" : ""}.
+              </p>
+            ) : null}
+            <p className="mt-5 text-label text-ink-3">
+              The merchant receives exactly{" "}
+              <span className="figures text-ink-2">
+                {q.kind === "direct" ? amount(q.inputAmountRaw, 6) : amount(q.quote.outAmount, 6)} USDC
+              </span>
+              .{q.kind === "swap" ? " Any unused input stays in your wallet." : ""}
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+const SUMMARY: Variants = { rest: { color: INK.ink2 }, hover: { color: INK.ink } };
+const CHEVRON: Variants = { rest: { x: 0 }, hover: { x: 2 } };
+
+function VerifyBySignature({ disabled, onVerify }: { disabled: boolean; onVerify: (signature: string) => void }) {
+  const [value, setValue] = useState("");
+  const valid = BASE58_SIGNATURE_REGEX.test(value.trim());
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (valid) onVerify(value.trim());
+  };
+  return (
+    <details className="group mt-8 rounded-lg border border-rule px-5 py-4 text-small">
+      <motion.summary
+        variants={SUMMARY}
+        initial="rest"
+        animate="rest"
+        whileHover="hover"
+        whileFocus="hover"
+        className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden"
+      >
+        <motion.span variants={CHEVRON} className="inline-flex transition-transform duration-300 group-open:rotate-90">
+          <ArrowRight size={13} />
+        </motion.span>
+        Already paid? Verify a transaction
+      </motion.summary>
+      <form onSubmit={onSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <label htmlFor="verify-signature" className="sr-only">
+          Transaction signature
+        </label>
+        <input
+          id="verify-signature"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="Transaction signature"
+          autoComplete="off"
+          spellCheck={false}
+          className="field min-h-11 font-mono text-label sm:flex-1 placeholder:font-sans placeholder:text-small"
+        />
+        <Button type="submit" kind="quiet" size="sm" disabled={disabled || !valid}>
+          Verify
+        </Button>
+      </form>
+    </details>
+  );
+}

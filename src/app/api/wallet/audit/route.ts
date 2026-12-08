@@ -1,0 +1,42 @@
+import { jsonError, jsonOk, parseSearchParams } from "@/lib/api/response";
+import { runWalletAudit } from "@/lib/audit";
+import { CoinGeckoApiError, CoinGeckoSchemaError } from "@/lib/coingecko/client";
+import { MissingEnvError } from "@/lib/env/server";
+import { isValidSolanaAddress } from "@/lib/solana/address";
+import { WalletAuditQuerySchema } from "@/types/wallet";
+
+/** GET /api/wallet/audit?address=<wallet> → ApiResponse<WalletAuditReport> */
+export async function GET(request: Request) {
+  const query = parseSearchParams(request, WalletAuditQuerySchema);
+  if (!query.ok) return query.response;
+
+  const { address } = query.data;
+  if (!isValidSolanaAddress(address)) {
+    return jsonError("INVALID_REQUEST", "Not a valid Solana address", [{ path: "address", message: "Invalid Solana address" }]);
+  }
+
+  try {
+    return jsonOk(await runWalletAudit(address));
+  } catch (error) {
+    if (error instanceof MissingEnvError) {
+      return jsonError("MISCONFIGURED", `Server is missing ${error.key}. Add it to .env.local.`);
+    }
+    if (error instanceof CoinGeckoApiError) {
+      if (error.status === 429) return jsonError("RATE_LIMITED", "CoinGecko rate limit reached. Try again in a minute.");
+      if (error.status === 401 || error.status === 403) {
+        return jsonError(
+          "UPSTREAM_ERROR",
+          "CoinGecko rejected the request. Wallet balances need an Analyst plan or above and COINGECKO_API_PLAN=pro.",
+        );
+      }
+      if (error.status === 404) return jsonError("NOT_FOUND", "CoinGecko has no balance data for this wallet.");
+      return jsonError("UPSTREAM_ERROR", `CoinGecko error (${error.status}): ${error.message}`);
+    }
+    if (error instanceof CoinGeckoSchemaError) {
+      console.error(`[audit] ${error.message}`, error.issues);
+      return jsonError("UPSTREAM_ERROR", "CoinGecko returned data in an unexpected format.");
+    }
+    console.error("[audit] unexpected failure", error);
+    return jsonError("INTERNAL_ERROR", "The audit failed unexpectedly.");
+  }
+}

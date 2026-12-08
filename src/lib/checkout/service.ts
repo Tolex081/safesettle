@@ -1,0 +1,306 @@
+import "server-only";
+import { PublicKey } from "@solana/web3.js";
+import { createTransferCheckedInstruction } from "@solana/spl-token";
+import { getInvoiceStore, invoiceMemo } from "@/lib/invoice";
+import { getExactOutQuote, getSwapInstructions } from "@/lib/jupiter/client";
+import {
+  CHECKOUT_MAX_PRIORITY_FEE_LAMPORTS,
+  CHECKOUT_PRIORITY_LEVEL,
+  CHECKOUT_SWAP_MODE,
+} from "@/lib/jupiter/constants";
+import { isCheckoutEligible } from "@/lib/risk/scorer";
+import { isOnCurveAddress, isValidSolanaAddress } from "@/lib/solana/address";
+import { usdcToBaseUnits } from "@/lib/solana/amounts";
+import { accountExists, deriveUsdcAta } from "@/lib/solana/ata";
+import { getConnection, getUsdcMint } from "@/lib/solana/connection";
+import { USDC_DECIMALS, USDC_TOKEN_PROGRAM_ID } from "@/lib/solana/constants";
+import type { ConfirmPaymentRequest, ConfirmPaymentResult, PaymentInvoice } from "@/types/invoice";
+import {
+  MAX_SLIPPAGE_BPS,
+  type JupiterQuoteResponse,
+  type ParsedSwapBuildRequest,
+  type ParsedSwapQuoteRequest,
+  type SwapBuildResult,
+  type SwapQuoteResult,
+} from "@/types/swap";
+import { CheckoutError } from "./errors";
+import { assessCheckoutToken } from "./safety";
+import { isUsdcMint } from "./tokens";
+import {
+  composeTransaction,
+  createMerchantAtaInstruction,
+  loadLookupTables,
+  memoInstruction,
+  readComputeUnitPrice,
+  toInstruction,
+} from "./transaction";
+import { fetchAndVerifyPayment } from "./verify";
+
+// ── Shared checks ─────────────────────────────────────────────
+
+async function loadInvoice(invoiceId: string): Promise<PaymentInvoice> {
+  const invoice = await getInvoiceStore().get(invoiceId);
+  if (!invoice) throw new CheckoutError("NOT_FOUND", "Invoice not found.");
+  return invoice;
+}
+
+/** The invoice exists, is unpaid, and the payer is a real wallet that isn't the merchant. */
+async function loadPayableInvoice(invoiceId: string, payerWallet: string): Promise<PaymentInvoice> {
+  const invoice = await loadInvoice(invoiceId);
+  if (invoice.status !== "PENDING") throw new CheckoutError("CONFLICT", "This invoice has already been paid.");
+  if (!isOnCurveAddress(payerWallet)) {
+    throw new CheckoutError("INVALID_REQUEST", "Payer must be a regular Solana wallet address", [
+      { path: "payerWallet", message: "Not an on-curve wallet address" },
+    ]);
+  }
+  if (payerWallet === invoice.merchantWallet) {
+    throw new CheckoutError("INVALID_REQUEST", "The merchant wallet cannot pay its own invoice.");
+  }
+  // Guards against an invoice file edited by hand: the ATA must match the wallet.
+  if (deriveUsdcAta(invoice.merchantWallet).toBase58() !== invoice.merchantUsdcAta) {
+    throw new CheckoutError("INTERNAL_ERROR", "Invoice settlement account is inconsistent.");
+  }
+  return invoice;
+}
+
+/** The quote must deliver exactly the invoice amount of USDC, in ExactOut mode. */
+function assertQuoteMatchesInvoice(quote: JupiterQuoteResponse, invoice: PaymentInvoice): void {
+  const expected = usdcToBaseUnits(invoice.amountUsdc).toString();
+  const problems: string[] = [];
+  if (quote.outputMint !== getUsdcMint().toBase58()) problems.push("output token is not USDC");
+  if (quote.outAmount !== expected) problems.push(`output is ${quote.outAmount}, invoice needs ${expected}`);
+  if (quote.swapMode !== CHECKOUT_SWAP_MODE) problems.push("quote is not ExactOut");
+  if (quote.slippageBps > MAX_SLIPPAGE_BPS) problems.push("slippage is above the allowed maximum");
+  if (BigInt(quote.otherAmountThreshold) < BigInt(quote.inAmount)) problems.push("max input is below expected input");
+  if (problems.length > 0) {
+    throw new CheckoutError("INVALID_REQUEST", "Quote does not match this invoice. Refresh the quote.", [
+      { path: "quote", message: problems.join("; ") },
+    ]);
+  }
+}
+
+function priceImpactPercent(quote: JupiterQuoteResponse): number {
+  const fraction = Number(quote.priceImpactPct);
+  if (!Number.isFinite(fraction)) throw new CheckoutError("UPSTREAM_ERROR", "Jupiter returned an invalid price impact.");
+  return Math.max(0, fraction * 100);
+}
+
+// ── Quote ─────────────────────────────────────────────────────
+
+export async function quoteInvoicePayment(req: ParsedSwapQuoteRequest): Promise<SwapQuoteResult> {
+  const invoice = await loadPayableInvoice(req.invoiceId, req.payerWallet);
+  if (!isValidSolanaAddress(req.inputMint)) {
+    throw new CheckoutError("INVALID_REQUEST", "Not a valid token mint", [{ path: "inputMint", message: "Invalid mint address" }]);
+  }
+  const amountRaw = usdcToBaseUnits(invoice.amountUsdc).toString();
+
+  if (isUsdcMint(req.inputMint)) {
+    return {
+      kind: "direct",
+      invoiceId: invoice.id,
+      inputMint: req.inputMint,
+      inputAmountRaw: amountRaw,
+      maxInputAmountRaw: amountRaw,
+      priceImpactPct: 0,
+      safetyStatus: "SAFE",
+      safetyReasons: [],
+    };
+  }
+
+  const quote = await getExactOutQuote({
+    inputMint: req.inputMint,
+    outputMint: getUsdcMint().toBase58(),
+    outAmount: BigInt(amountRaw),
+    slippageBps: req.slippageBps,
+  });
+  assertQuoteMatchesInvoice(quote, invoice);
+  if (quote.inputMint !== req.inputMint) {
+    throw new CheckoutError("UPSTREAM_ERROR", "Jupiter quoted a different input token.");
+  }
+
+  const priceImpactPct = priceImpactPercent(quote);
+  const safety = await assessCheckoutToken(req.inputMint, priceImpactPct);
+  if (!isCheckoutEligible(safety.status)) {
+    throw new CheckoutError(
+      "UNSAFE_TOKEN",
+      "This token is too risky or illiquid to pay with. Pick another token.",
+      safety.reasons.map((message) => ({ path: "safety", message })),
+    );
+  }
+
+  return {
+    kind: "swap",
+    invoiceId: invoice.id,
+    inputMint: req.inputMint,
+    quote,
+    inputAmountRaw: quote.inAmount,
+    maxInputAmountRaw: quote.otherAmountThreshold,
+    priceImpactPct,
+    safetyStatus: safety.status,
+    safetyReasons: safety.reasons,
+  };
+}
+
+// ── Build ─────────────────────────────────────────────────────
+
+/** Rough CU costs for the instructions we add, used only if simulation is unavailable. */
+const CU_CREATE_ATA = 40_000;
+const CU_MEMO = 15_000;
+const CU_TRANSFER = 10_000;
+const DIRECT_DEFAULT_MICROLAMPORTS = 10_000;
+
+async function directPriorityMicroLamports(accounts: PublicKey[]): Promise<number> {
+  try {
+    const fees = await getConnection().getRecentPrioritizationFees({ lockedWritableAccounts: accounts });
+    const nonZero = fees.map((f) => f.prioritizationFee).filter((f) => f > 0).sort((a, b) => a - b);
+    const p75 = nonZero[Math.floor(nonZero.length * 0.75)];
+    return Math.min(1_000_000, Math.max(1_000, p75 ?? DIRECT_DEFAULT_MICROLAMPORTS));
+  } catch {
+    return DIRECT_DEFAULT_MICROLAMPORTS;
+  }
+}
+
+export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<SwapBuildResult> {
+  const invoice = await loadPayableInvoice(req.invoiceId, req.payerWallet);
+  const connection = getConnection();
+  const payer = new PublicKey(req.payerWallet);
+  const usdcMint = getUsdcMint();
+  const merchantWallet = new PublicKey(invoice.merchantWallet);
+  const merchantAta = new PublicKey(invoice.merchantUsdcAta);
+  const amountRaw = usdcToBaseUnits(invoice.amountUsdc);
+  const memo = memoInstruction(invoiceMemo(invoice.id), payer);
+
+  // Jupiter assumes destinationTokenAccount exists, so create it first when it doesn't.
+  const merchantAtaExists = await accountExists(connection, merchantAta);
+  const createAta = merchantAtaExists
+    ? []
+    : [createMerchantAtaInstruction({ payer, merchantAta, merchantWallet, usdcMint })];
+
+  if (req.kind === "direct") {
+    const payerAta = deriveUsdcAta(payer);
+    const balance = await connection.getTokenAccountBalance(payerAta).catch(() => null);
+    if (!balance) throw new CheckoutError("INVALID_REQUEST", "This wallet has no USDC account to pay from.");
+    if (BigInt(balance.value.amount) < amountRaw) {
+      throw new CheckoutError("INVALID_REQUEST", `This wallet holds ${balance.value.uiAmountString ?? "0"} USDC, less than the ${invoice.amountUsdc} invoiced.`);
+    }
+
+    const tx = await composeTransaction({
+      connection,
+      payer,
+      instructions: [
+        ...createAta,
+        createTransferCheckedInstruction(payerAta, usdcMint, merchantAta, payer, amountRaw, USDC_DECIMALS, [], USDC_TOKEN_PROGRAM_ID),
+        memo,
+      ],
+      fallbackComputeUnits: CU_TRANSFER + CU_MEMO + (merchantAtaExists ? 0 : CU_CREATE_ATA) + 10_000,
+      priorityFee: { kind: "microLamports", value: await directPriorityMicroLamports([merchantAta, payerAta]) },
+    });
+    return {
+      invoiceId: invoice.id,
+      kind: "direct",
+      swapTransactionBase64: tx.base64,
+      recentBlockhash: tx.recentBlockhash,
+      lastValidBlockHeight: tx.lastValidBlockHeight,
+      createsMerchantAta: !merchantAtaExists,
+    };
+  }
+
+  const { quote } = req;
+  assertQuoteMatchesInvoice(quote, invoice);
+  if (isUsdcMint(quote.inputMint)) {
+    throw new CheckoutError("INVALID_REQUEST", "Pay with USDC directly — no swap needed.");
+  }
+
+  // Re-score server-side: the client's view of safety is never trusted.
+  const safety = await assessCheckoutToken(quote.inputMint, priceImpactPercent(quote));
+  if (!isCheckoutEligible(safety.status)) {
+    throw new CheckoutError("UNSAFE_TOKEN", "This token is too risky or illiquid to pay with.", safety.reasons.map((message) => ({ path: "safety", message })));
+  }
+  if (safety.status === "HIGH_SLIPPAGE" && !req.acceptHighSlippage) {
+    throw new CheckoutError("UNSAFE_TOKEN", "This token needs your explicit confirmation of the slippage risk before paying.", [
+      { path: "acceptHighSlippage", message: "Must be true for HIGH_SLIPPAGE tokens" },
+    ]);
+  }
+
+  const ixs = await getSwapInstructions({
+    userPublicKey: payer.toBase58(),
+    quoteResponse: quote,
+    destinationTokenAccount: merchantAta.toBase58(),
+    wrapAndUnwrapSol: true,
+    dynamicComputeUnitLimit: true,
+    prioritizationFeeLamports: {
+      priorityLevelWithMaxLamports: { maxLamports: CHECKOUT_MAX_PRIORITY_FEE_LAMPORTS, priorityLevel: CHECKOUT_PRIORITY_LEVEL },
+    },
+  });
+
+  const lookupTables = await loadLookupTables(connection, ixs.addressLookupTableAddresses);
+  const jupiterPrice = readComputeUnitPrice(ixs.computeBudgetInstructions);
+
+  const tx = await composeTransaction({
+    connection,
+    payer,
+    // Jupiter's compute-budget instructions are replaced: we re-size for the extra instructions.
+    instructions: [
+      ...createAta,
+      ...ixs.setupInstructions.map(toInstruction),
+      toInstruction(ixs.swapInstruction),
+      ...(ixs.cleanupInstruction ? [toInstruction(ixs.cleanupInstruction)] : []),
+      ...(ixs.otherInstructions ?? []).map(toInstruction),
+      memo,
+    ],
+    lookupTables,
+    fallbackComputeUnits: (ixs.computeUnitLimit ?? 400_000) + CU_MEMO + (merchantAtaExists ? 0 : CU_CREATE_ATA),
+    priorityFee:
+      ixs.prioritizationFeeLamports !== undefined
+        ? { kind: "total", lamports: Math.min(ixs.prioritizationFeeLamports, CHECKOUT_MAX_PRIORITY_FEE_LAMPORTS) }
+        : { kind: "microLamports", value: jupiterPrice ?? DIRECT_DEFAULT_MICROLAMPORTS },
+  });
+
+  return {
+    invoiceId: invoice.id,
+    kind: "swap",
+    swapTransactionBase64: tx.base64,
+    recentBlockhash: tx.recentBlockhash,
+    lastValidBlockHeight: tx.lastValidBlockHeight,
+    createsMerchantAta: !merchantAtaExists,
+  };
+}
+
+// ── Confirm ───────────────────────────────────────────────────
+
+const CONFIRM_ATTEMPTS = 3;
+const CONFIRM_RETRY_MS = 1_500;
+
+/**
+ * Marks an invoice PAID only after reading the transaction from Solana and checking
+ * it: success, this invoice's memo, and ≥ the invoice amount of USDC landing in the
+ * merchant's ATA. The client's word is never enough.
+ */
+export async function confirmInvoicePayment({ invoiceId, signature }: ConfirmPaymentRequest): Promise<ConfirmPaymentResult> {
+  const store = getInvoiceStore();
+  const invoice = await loadInvoice(invoiceId);
+  if (invoice.status === "PAID") {
+    if (invoice.settlementSignature === signature) return { state: "PAID", invoice };
+    throw new CheckoutError("CONFLICT", "This invoice was already settled by a different transaction.");
+  }
+
+  const connection = getConnection("confirmed");
+  for (let attempt = 1; attempt <= CONFIRM_ATTEMPTS; attempt++) {
+    const outcome = await fetchAndVerifyPayment(connection, signature, invoice, getUsdcMint().toBase58());
+    if (outcome.kind === "rejected") throw new CheckoutError("INVALID_REQUEST", outcome.reason);
+    if (outcome.kind === "verified") {
+      const updated = await store.markPaid(invoice.id, signature);
+      if (!updated) throw new CheckoutError("NOT_FOUND", "Invoice not found.");
+      if (updated.settlementSignature !== signature) {
+        throw new CheckoutError("CONFLICT", "This invoice was already settled by a different transaction.");
+      }
+      return { state: "PAID", invoice: updated };
+    }
+    if (attempt < CONFIRM_ATTEMPTS) await new Promise((r) => setTimeout(r, CONFIRM_RETRY_MS));
+  }
+  return {
+    state: "PENDING",
+    invoice,
+    reason: "The transaction is not visible on Solana yet. It may still be confirming — check again in a few seconds.",
+  };
+}
