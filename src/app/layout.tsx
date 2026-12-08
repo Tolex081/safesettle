@@ -3,6 +3,7 @@ import { Archivo } from "next/font/google";
 import { Navbar } from "@/components/layout/Navbar";
 import { MotionProvider } from "@/components/providers/MotionProvider";
 import { WalletContextProvider } from "@/components/providers/WalletContextProvider";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -21,13 +22,21 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#ffffff",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fcfbff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0c1d" },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${archivo.variable} h-full antialiased`}>
+    // The head script corrects data-theme before paint, so the server value may differ.
+    <html lang="en" data-theme="light" suppressHydrationWarning className={`${archivo.variable} h-full antialiased`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col">
+        <div aria-hidden className="aurora" />
         <MotionProvider>
           <WalletContextProvider>
             <Navbar />

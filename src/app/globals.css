@@ -1,39 +1,91 @@
 @import "tailwindcss";
 
 /*
- * SafeSettle: customs channels.
- * A white arrivals hall with signage-black ink and the only action colour (black).
- * Three enamel channel plates carry spendability: green clears checkout, amber must be
- * declared, red is held. Plates appear only where a token's channel is stated, always
- * with their word and their shape.
+ * SafeSettle: customs channels, in colour.
+ * A lavender-white hall (or a deep indigo one after dark) with violet as the action colour
+ * and a violet → magenta → tangerine brand gradient for the mark, the wordmark and a few
+ * signature moments. Three enamel channel plates carry spendability: green clears
+ * checkout, amber must be declared, red is held. Plates appear only where a token's
+ * channel is stated, always with their word and their shape.
+ *
+ * Light is the default; the head script in layout.tsx sets data-theme="dark" from the
+ * saved choice or the OS preference before first paint.
  */
 :root {
-  --paper: #ffffff;
-  --paper-deep: #f4f5f4;
-  --paper-sunk: #e9ebe9;
-  --ink: #111111;
-  --ink-2: #3d423f;
-  --ink-3: #5f6662;
-  --rule: #e3e6e3;
-  --rule-strong: #c9cdca;
-  --accent: #111111;
-  --accent-press: #2e332f;
+  /* Brand: the logo gradient. Same in both themes. */
+  --brand-a: #5b3df5;
+  --brand-b: #d6339b;
+  --brand-c: #ff8a3d;
+  --brand-gradient: linear-gradient(120deg, var(--brand-a) 0%, var(--brand-b) 55%, var(--brand-c) 100%);
+
+  --paper: #fcfbff;
+  --paper-deep: #f4f1ff;
+  --paper-sunk: #e9e4fb;
+  --ink: #16122e;
+  --ink-2: #413b60;
+  --ink-3: #5f5880;
+  --rule: #e7e2f6;
+  --rule-strong: #cdc5e8;
+  --accent: #5b3df5;
+  --accent-press: #4526d6;
+  --accent-soft: #efebff;
   --on-accent: #ffffff;
 
-  /* State inks: text on white or hall grey. */
+  /* Soft colour washes behind the top of each page. */
+  --glow-a: rgb(91 61 245 / 0.16);
+  --glow-b: rgb(214 51 155 / 0.12);
+  --glow-c: rgb(255 138 61 / 0.12);
+
+  /* State inks: text on the hall. */
   --safe: #00704a;
   --caution: #8a5a00;
   --risk: #c0251a;
 
   /* Channel plates: solid sign fills and the text printed on them. */
-  --plate-safe: #00704a;
-  --plate-caution: #e8a317;
-  --plate-risk: #d52b1e;
+  --plate-safe: #00875a;
+  --plate-caution: #f2b01e;
+  --plate-risk: #e0352a;
   --on-plate-safe: #ffffff;
-  --on-plate-caution: #111111;
+  --on-plate-caution: #16122e;
   --on-plate-risk: #ffffff;
 
+  --float-shadow: 0 24px 64px -24px rgb(22 18 46 / 0.4);
+
   color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --paper: #0e0c1d;
+  --paper-deep: #16132b;
+  --paper-sunk: #221e3d;
+  --ink: #f3f1ff;
+  --ink-2: #c5c0e3;
+  --ink-3: #9d97c0;
+  --rule: #29244a;
+  --rule-strong: #3e3868;
+  --accent: #9a8bff;
+  --accent-press: #b4a9ff;
+  --accent-soft: #221d45;
+  --on-accent: #0e0c1d;
+
+  --glow-a: rgb(91 61 245 / 0.32);
+  --glow-b: rgb(214 51 155 / 0.2);
+  --glow-c: rgb(255 138 61 / 0.12);
+
+  --safe: #45dba0;
+  --caution: #f7c04f;
+  --risk: #ff7a70;
+
+  --plate-safe: #2fcf8f;
+  --plate-caution: #f7c04f;
+  --plate-risk: #ff6b60;
+  --on-plate-safe: #05281a;
+  --on-plate-caution: #1c1300;
+  --on-plate-risk: #2b0603;
+
+  --float-shadow: 0 24px 64px -24px rgb(0 0 0 / 0.75);
+
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -47,6 +99,7 @@
   --color-rule-strong: var(--rule-strong);
   --color-accent: var(--accent);
   --color-accent-press: var(--accent-press);
+  --color-accent-soft: var(--accent-soft);
   --color-on-accent: var(--on-accent);
   --color-safe: var(--safe);
   --color-caution: var(--caution);
@@ -87,6 +140,8 @@ html {
 }
 
 body {
+  position: relative;
+  isolation: isolate;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -94,8 +149,8 @@ body {
 }
 
 ::selection {
-  background: var(--plate-caution);
-  color: var(--on-plate-caution);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 input,
@@ -105,7 +160,7 @@ select {
 }
 
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -174,13 +229,63 @@ li {
   .field:focus,
   .field:focus-visible {
     outline: none;
-    border-color: var(--ink);
-    box-shadow: 0 0 0 3px rgb(17 17 17 / 0.12);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
   .field[readonly] {
     background: var(--paper-deep);
     color: var(--ink-2);
+  }
+
+  /* Brand gradient set into type: the logo wordmark only (it is part of the mark). */
+  .text-brand {
+    background: var(--brand-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .bg-brand {
+    background: var(--brand-gradient);
+  }
+
+  /* A thin brand rule: under the nav bar. */
+  .brand-rule {
+    height: 3px;
+    background: var(--brand-gradient);
+  }
+
+  /*
+   * A full-bleed brand band. It re-declares the ink set so every token-driven component
+   * inside (buttons, links, rules) reads white-on-gradient without its own variant.
+   */
+  .band-brand {
+    --ink: #ffffff;
+    --ink-2: rgb(255 255 255 / 0.88);
+    --ink-3: rgb(255 255 255 / 0.75);
+    --rule: rgb(255 255 255 / 0.25);
+    --rule-strong: rgb(255 255 255 / 0.5);
+    --accent: #ffffff;
+    --accent-press: #f1edff;
+    --on-accent: #3d22c9;
+    --paper: transparent;
+    --paper-deep: rgb(255 255 255 / 0.12);
+    background: var(--brand-gradient);
+    color: var(--ink);
+  }
+
+  /* Colour washes behind the top of the page. Sits under everything in body. */
+  .aurora {
+    pointer-events: none;
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: -1;
+    height: 760px;
+    background:
+      radial-gradient(42% 60% at 8% 0%, var(--glow-a), transparent 70%),
+      radial-gradient(36% 52% at 58% 4%, var(--glow-b), transparent 70%),
+      radial-gradient(34% 48% at 96% 18%, var(--glow-c), transparent 70%);
   }
 
   /* Paid: a cleared stamp in the green channel's ink. */
@@ -246,7 +351,7 @@ li {
   background: var(--paper);
   color: var(--ink);
   border-radius: 10px;
-  box-shadow: 0 24px 64px -24px rgb(17 17 17 / 0.4);
+  box-shadow: var(--float-shadow);
   font-family: var(--font-sans);
 }
 
@@ -257,7 +362,7 @@ li {
 }
 
 .wallet-adapter-modal-overlay {
-  background: rgb(17 17 17 / 0.45);
+  background: rgb(14 12 29 / 0.55);
 }
 
 .wallet-adapter-modal-button-close {

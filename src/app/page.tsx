@@ -4,7 +4,9 @@ import { ButtonLink } from "@/components/ui/Button";
 function Intro() {
   return (
     <>
-      <h1 className="sign text-[clamp(2.5rem,5vw,3.5rem)] leading-[1]">Explain my loss</h1>
+      <h1 className="sign text-[clamp(2.5rem,5vw,3.5rem)] leading-[1]">
+        Explain my <span className="text-accent">loss</span>
+      </h1>
       <p className="mt-4 max-w-[34rem] text-lede leading-[1.55] text-ink-2">
         See what any Solana wallet is really worth, why its tokens lost value, and which ones can actually be spent
         without heavy slippage.
@@ -18,7 +20,7 @@ export default function DashboardPage() {
     <main className="flex w-full flex-1 flex-col">
       <WalletAuditPanel intro={<Intro />} />
 
-      <section aria-labelledby="invoice-heading" className="mt-auto border-t border-rule bg-paper-deep">
+      <section aria-labelledby="invoice-heading" className="band-brand mt-auto">
         <div className="mx-auto grid w-full max-w-[1312px] gap-y-5 px-5 py-10 sm:px-10 md:grid-cols-12 md:items-center md:gap-x-10 md:py-12">
           <h2 id="invoice-heading" className="sign text-heading leading-tight md:col-span-4">
             Get paid in USDC

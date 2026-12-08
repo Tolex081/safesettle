@@ -4,11 +4,12 @@ import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
+import { Logo } from "@/components/brand/Logo";
 import { InkLink } from "@/components/ui/InkLink";
+import { ThemeToggle } from "./ThemeToggle";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { NETWORK_LABELS } from "@/lib/solana/constants";
 import { getSolanaNetwork } from "@/lib/solana/connection";
-import { INK } from "@/lib/theme";
 
 const MotionLink = motion.create(Link);
 
@@ -60,20 +61,14 @@ function ActiveNavLinks() {
 
 export function Navbar() {
   return (
-    <header className="sticky top-0 z-40 border-b border-rule bg-paper/95 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 bg-paper/85 backdrop-blur-md">
       <nav
         aria-label="Main"
         className="mx-auto grid max-w-[1312px] grid-cols-[1fr_auto] items-center gap-x-6 px-5 sm:px-10 md:flex md:h-16 md:justify-between"
       >
         <div className="flex h-14 items-center gap-10 md:h-auto">
-          <MotionLink
-            href="/"
-            initial={{ color: INK.ink }}
-            whileHover={{ color: INK.ink2 }}
-            whileFocus={{ color: INK.ink2 }}
-            className="sign text-title"
-          >
-            SafeSettle
+          <MotionLink href="/" aria-label="SafeSettle home" whileHover={{ y: -1 }} whileTap={{ scale: 0.98 }} className="rounded-md">
+            <Logo />
           </MotionLink>
           <div className="hidden md:block">
             {/* usePathname suspends on routes with unknown dynamic params (e.g. /pay/[id]). */}
@@ -84,6 +79,7 @@ export function Navbar() {
         </div>
         <div className="flex items-center gap-4">
           <NetworkBadge className="hidden md:inline-flex" />
+          <ThemeToggle />
           <WalletButton />
         </div>
         <div className="col-span-2 flex h-11 items-center justify-between border-t border-rule md:hidden">
@@ -93,6 +89,7 @@ export function Navbar() {
           <NetworkBadge className="inline-flex" />
         </div>
       </nav>
+      <div aria-hidden className="brand-rule" />
     </header>
   );
 }

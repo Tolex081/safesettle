@@ -49,7 +49,7 @@ function TokenOption({
         }`}
       >
         <span
-          className={`size-2.5 rounded-full bg-ink transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`size-2.5 rounded-full bg-accent transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             selected ? "scale-100" : "scale-0"
           }`}
         />

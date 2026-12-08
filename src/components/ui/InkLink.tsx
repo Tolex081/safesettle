@@ -13,7 +13,7 @@ type Look = "nav" | "inline";
 const TONE: Record<Tone, { rest: string; hover: string }> = {
   ink: { rest: INK.ink, hover: INK.ink2 },
   muted: { rest: INK.ink2, hover: INK.ink },
-  accent: { rest: INK.ink, hover: INK.accentPress },
+  accent: { rest: INK.accent, hover: INK.accentPress },
 };
 
 function variantsFor(tone: Tone): { root: Variants; line: Variants; icon: Variants } {

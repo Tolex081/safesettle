@@ -49,3 +49,5 @@ next-env.d.ts
 
 # impeccable local cache
 .impeccable/hook.cache.json
+
+.vercel

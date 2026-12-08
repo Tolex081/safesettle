@@ -107,7 +107,7 @@ export function WalletControl() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.22 }}
-            className="absolute top-full right-0 z-50 mt-2 w-48 overflow-hidden rounded-lg border border-rule bg-paper py-1 shadow-[0_16px_32px_-16px_rgb(17_17_17/0.3)]"
+            className="absolute top-full right-0 z-50 mt-2 w-48 overflow-hidden rounded-lg border border-rule bg-paper py-1 shadow-[var(--float-shadow)]"
           >
             {items.map((item) => (
               <li key={item.label} role="none">

@@ -378,7 +378,7 @@ function StepHead({ n, title, action }: { n: number; title: ReactNode; action?: 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <h2 className="flex items-center gap-3 text-title font-bold">
-        <span className="figures flex size-7 items-center justify-center rounded-full bg-ink text-small text-on-accent">
+        <span className="figures flex size-7 items-center justify-center rounded-full bg-accent text-small text-on-accent">
           {n}
         </span>
         {title}

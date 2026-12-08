@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "src/app/globals.css"
+        ],
+        "createdAt": "2026-12-08T03:50:17.261Z",
+        "reason": "Claude decided: .text-brand is used only by the logo wordmark, which matches the logo mark's gradient; headline words were moved to solid accent"
+      }
+    ]
+  }
+}

@@ -115,7 +115,7 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
         {state.phase === "loading" ? (
           <div className="mb-8 rounded-lg border border-rule bg-paper-deep px-5 py-4">
             <div className="relative h-[3px] w-full overflow-hidden rounded-full bg-paper-sunk">
-              <div className="lane-run absolute inset-y-0 left-0 w-1/3 rounded-full bg-ink" />
+              <div className="lane-run absolute inset-y-0 left-0 w-1/3 rounded-full bg-brand" />
             </div>
             <p className="mt-3 max-w-[72ch] text-small leading-relaxed text-ink-2">
               Reading balances, liquidity, holder concentration and trade history, then writing the diagnosis. This
