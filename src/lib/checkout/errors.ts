@@ -2,6 +2,7 @@ import "server-only";
 import { jsonError } from "@/lib/api/response";
 import { CoinGeckoApiError } from "@/lib/coingecko/client";
 import { MissingEnvError } from "@/lib/env/server";
+import { InvoiceStoreNotConfiguredError } from "@/lib/invoice";
 import { JupiterApiError, JupiterSchemaError } from "@/lib/jupiter/client";
 import type { ApiErrorCode, ApiValidationIssue } from "@/types/api";
 
@@ -22,6 +23,10 @@ export function checkoutErrorResponse(error: unknown, scope: string) {
   if (error instanceof CheckoutError) return jsonError(error.code, error.message, error.issues);
   if (error instanceof MissingEnvError) {
     return jsonError("MISCONFIGURED", `Server is missing ${error.key}. Add it to .env.local.`);
+  }
+  if (error instanceof InvoiceStoreNotConfiguredError) {
+    console.error(`[${scope}] ${error.message}`);
+    return jsonError("MISCONFIGURED", "Invoices are unavailable: this deployment has no invoice storage configured.");
   }
   if (error instanceof JupiterApiError) {
     if (error.status === 429) return jsonError("RATE_LIMITED", "Jupiter rate limit reached. Wait a few seconds and try again.");

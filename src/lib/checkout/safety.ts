@@ -52,9 +52,7 @@ export async function assessCheckoutToken(mint: string, priceImpactPct: number):
       onBondingCurve: (attrs.launchpad_details?.completed ?? info?.launchpad_details?.completed) === false,
       priceImpactPct,
     });
-    if (!info) {
-      assessment.reasons.push("Holder concentration could not be checked.");
-    }
+    // Missing holder data (lookup failed or no distribution) is disclosed by the scorer.
     return { ...assessment, source: "market-data" };
   }
 

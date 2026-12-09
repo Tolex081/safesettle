@@ -27,6 +27,8 @@ type RedisCommand = (args: string[]) => Promise<unknown>;
 
 export type RedisConfig = { kind: "url"; url: string } | { kind: "rest"; url: string; token: string };
 
+const REST_TIMEOUT_MS = 8_000;
+
 /** Upstash REST: a JSON array per command, no client dependency. */
 function restCommand(url: string, token: string): RedisCommand {
   return async (args) => {
@@ -35,8 +37,12 @@ function restCommand(url: string, token: string): RedisCommand {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(args),
       cache: "no-store",
+      signal: AbortSignal.timeout(REST_TIMEOUT_MS),
     });
-    const body = (await res.json()) as { result?: unknown; error?: string };
+    const body = (await res.json().catch(() => ({ error: `non-JSON response (${res.status})` }))) as {
+      result?: unknown;
+      error?: string;
+    };
     if (!res.ok || body.error) throw new Error(`Invoice store request failed: ${body.error ?? res.status}`);
     return body.result ?? null;
   };

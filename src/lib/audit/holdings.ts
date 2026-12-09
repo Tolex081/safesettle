@@ -33,8 +33,9 @@ export function isTokenizedStockToken(name: string, info: TokenInfoAttributes | 
   return tags.some((t) => STOCK_CATEGORY.test(t)) || STOCK_NAME.test(name);
 }
 
+/** Null when there is no stat, or CoinGecko could not compute its realized PnL. */
 export function toTokenPnl(stat: WalletPnlTokenStat | undefined): TokenPnl | null {
-  if (!stat) return null;
+  if (!stat || stat.realized_pnl_usd === null) return null;
   return {
     realizedUsd: stat.realized_pnl_usd,
     unrealizedUsd: stat.unrealized_pnl_usd,
@@ -57,7 +58,7 @@ const nonNegative = (n: number | null | undefined): number | null =>
   n === null || n === undefined || n < 0 ? null : n;
 
 function buildHolding(
-  item: WalletBalanceItem,
+  item: WalletBalanceItem & { decimals: number },
   mint: string,
   market: TokenMarketData | undefined,
   info: TokenInfoAttributes | undefined,
@@ -114,13 +115,16 @@ export function buildHoldings(inputs: AuditInputs, pnlByMint: Map<string, Wallet
 
   for (const item of inputs.balances.data.attributes.balances) {
     if (!/^\d+$/.test(item.balance_raw) || item.balance_raw === "0") continue;
+    // Without decimals the balance cannot be read; skip rather than guess.
+    const { decimals } = item;
+    if (decimals === null) continue;
 
     const isNative = item.token_type === "native";
     const mint = isNative ? WSOL_ADDRESS : item.address;
     if (!isValidSolanaAddress(mint)) continue;
 
     const holding = buildHolding(
-      item,
+      { ...item, decimals },
       mint,
       isNative ? undefined : inputs.marketData.get(mint),
       isNative ? undefined : inputs.tokenInfo.get(mint),

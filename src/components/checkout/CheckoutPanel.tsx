@@ -17,7 +17,7 @@ import { getSolanaNetwork } from "@/lib/solana/connection";
 import { solscanTxUrl } from "@/lib/solana/explorer";
 import type { ApiFailure, ApiResponse } from "@/types/api";
 import type { CheckoutHoldingsResult, CheckoutToken } from "@/types/checkout";
-import { BASE58_SIGNATURE_REGEX } from "@/types/common";
+import { isTransactionSignature } from "@/types/common";
 import type { ConfirmPaymentResult, PaymentInvoice } from "@/types/invoice";
 import type { SwapBuildResult, SwapQuoteResult } from "@/types/swap";
 import { InvoiceSummary } from "./InvoiceSummary";
@@ -29,7 +29,19 @@ const VERIFY_ATTEMPTS = 4;
 const VERIFY_RETRY_MS = 2_000;
 
 type HoldingsEntry = { key: string; result: ApiResponse<CheckoutHoldingsResult> };
-type QuoteEntry = { key: string; mint: string; slippageBps: number; result: ApiResponse<SwapQuoteResult> };
+type QuoteEntry = {
+  key: string;
+  mint: string;
+  slippageBps: number;
+  /** When the quote arrived (ms). Background tabs throttle the refresh timer, so pay checks this. */
+  fetchedAt: number;
+  result: ApiResponse<SwapQuoteResult>;
+};
+/**
+ * What the payer accepted for a HIGH_SLIPPAGE token: that token, at that slippage, up to
+ * that maximum spend. A refreshed quote that could cost more needs a new confirmation.
+ */
+type Acceptance = { mint: string; slippageBps: number; maxInputAmountRaw: string };
 
 type PayState =
   | { phase: "idle" }
@@ -78,7 +90,7 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
   const [slippageBps, setSlippageBps] = useState<number>(SLIPPAGE_OPTIONS_BPS[0]);
   const [quoteNonce, setQuoteNonce] = useState(0);
   const [quote, setQuote] = useState<QuoteEntry | null>(null);
-  const [acceptedFor, setAcceptedFor] = useState<string | null>(null);
+  const [acceptance, setAcceptance] = useState<Acceptance | null>(null);
   const [pay, setPay] = useState<PayState>({ phase: "idle" });
 
   const pending = invoice.status === "PENDING";
@@ -114,7 +126,7 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
       json: { invoiceId: invoice.id, payerWallet: payer, inputMint: quoteMint, slippageBps },
       signal: controller.signal,
     })
-      .then((result) => setQuote({ key: quoteKey, mint: quoteMint, slippageBps, result }))
+      .then((result) => setQuote({ key: quoteKey, mint: quoteMint, slippageBps, fetchedAt: Date.now(), result }))
       .catch(() => undefined);
     return () => controller.abort();
   }, [quoteKey, payer, quoteMint, slippageBps, invoice.id]);
@@ -125,10 +137,28 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
     return () => clearInterval(id);
   }, [quoteMint, busy]);
 
+  // Coming back to a backgrounded tab: refresh a quote the throttled timer let go stale.
+  const quoteFetchedAt = quote?.fetchedAt ?? null;
+  useEffect(() => {
+    if (!quoteMint || busy || quoteFetchedAt === null) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - quoteFetchedAt > QUOTE_REFRESH_MS) {
+        setQuoteNonce((n) => n + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [quoteMint, busy, quoteFetchedAt]);
+
   const shownQuote = quote && quote.mint === quoteMint && quote.slippageBps === slippageBps ? quote : null;
   const refreshing = quoteKey !== null && shownQuote?.key !== quoteKey;
   const q = shownQuote?.result.ok ? shownQuote.result.data : null;
-  const accepted = acceptedFor !== null && acceptedFor === quoteMint;
+  const accepted =
+    q !== null &&
+    acceptance !== null &&
+    acceptance.mint === q.inputMint &&
+    acceptance.slippageBps === slippageBps &&
+    BigInt(q.maxInputAmountRaw) <= BigInt(acceptance.maxInputAmountRaw);
   const insufficient = q && selectedToken ? BigInt(selectedToken.balanceRaw) < BigInt(q.maxInputAmountRaw) : false;
   const needsConfirm = q?.safetyStatus === "HIGH_SLIPPAGE";
   const canPay = Boolean(q && !refreshing && !insufficient && (!needsConfirm || accepted) && !busy);
@@ -159,7 +189,13 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
   }
 
   async function payNow() {
-    if (!payer || !q) return;
+    if (!payer || !q || !shownQuote) return;
+    // Never submit a quote older than the refresh interval (the timer is throttled in
+    // background tabs): fetch a fresh one and let the payer review it first.
+    if (Date.now() - shownQuote.fetchedAt > QUOTE_REFRESH_MS) {
+      setQuoteNonce((n) => n + 1);
+      return;
+    }
     setPay({ phase: "building" });
     const build = await callApi<SwapBuildResult>("/api/swap/build", {
       json:
@@ -309,7 +345,13 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
                   onRefresh={() => setQuoteNonce((n) => n + 1)}
                   insufficient={insufficient}
                   accepted={accepted}
-                  onAccept={(v) => setAcceptedFor(v ? selectedToken.mint : null)}
+                  onAccept={(v) =>
+                    setAcceptance(
+                      v && q
+                        ? { mint: q.inputMint, slippageBps, maxInputAmountRaw: q.maxInputAmountRaw }
+                        : null,
+                    )
+                  }
                   busy={busy}
                 />
               ) : null}
@@ -321,39 +363,41 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
                   </Button>
                 </div>
               ) : null}
-
-              <div aria-live="polite" className="mt-5">
-                {pay.phase === "confirming" || pay.phase === "verifying" ? (
-                  <p className="text-small text-ink-2">
-                    Sent.{" "}
-                    <InkLink href={solscanTxUrl(pay.signature, network)} external tone="ink" icon={<ArrowUpRight size={13} />}>
-                      Track it on Solscan
-                    </InkLink>
-                  </p>
-                ) : null}
-                {pay.phase === "error" ? (
-                  <Alert>
-                    <p>{pay.message}</p>
-                    {pay.signature ? (
-                      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-                        <InkLink onClick={() => void verify(pay.signature as string)} tone="ink" className="font-medium">
-                          Check again
-                        </InkLink>
-                        <InkLink
-                          href={solscanTxUrl(pay.signature, network)}
-                          external
-                          tone="ink"
-                          icon={<ArrowUpRight size={13} />}
-                        >
-                          View on Solscan
-                        </InkLink>
-                      </div>
-                    ) : null}
-                  </Alert>
-                ) : null}
-              </div>
             </section>
           )}
+
+          {/* Outside the wallet branch: "Already paid?" works without a wallet, so its
+              progress and errors must show without one too. */}
+          <div aria-live="polite" className="mt-5 empty:hidden">
+            {pay.phase === "confirming" || pay.phase === "verifying" ? (
+              <p className="text-small text-ink-2">
+                {pay.phase === "confirming" ? "Sent." : "Verifying the payment on Solana…"}{" "}
+                <InkLink href={solscanTxUrl(pay.signature, network)} external tone="ink" icon={<ArrowUpRight size={13} />}>
+                  Track it on Solscan
+                </InkLink>
+              </p>
+            ) : null}
+            {pay.phase === "error" ? (
+              <Alert>
+                <p>{pay.message}</p>
+                {pay.signature ? (
+                  <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+                    <InkLink onClick={() => void verify(pay.signature as string)} tone="ink" className="font-medium">
+                      Check again
+                    </InkLink>
+                    <InkLink
+                      href={solscanTxUrl(pay.signature, network)}
+                      external
+                      tone="ink"
+                      icon={<ArrowUpRight size={13} />}
+                    >
+                      View on Solscan
+                    </InkLink>
+                  </div>
+                ) : null}
+              </Alert>
+            ) : null}
+          </div>
 
           <VerifyBySignature disabled={busy} onVerify={(sig) => void verify(sig)} />
         </>
@@ -536,7 +580,7 @@ const CHEVRON: Variants = { rest: { x: 0 }, hover: { x: 2 } };
 
 function VerifyBySignature({ disabled, onVerify }: { disabled: boolean; onVerify: (signature: string) => void }) {
   const [value, setValue] = useState("");
-  const valid = BASE58_SIGNATURE_REGEX.test(value.trim());
+  const valid = isTransactionSignature(value.trim());
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (valid) onVerify(value.trim());

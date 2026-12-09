@@ -1,6 +1,6 @@
 import "server-only";
 import { PublicKey } from "@solana/web3.js";
-import { CoinGeckoApiError } from "@/lib/coingecko/client";
+import { CoinGeckoApiError, COINGECKO_TIMEOUT_STATUS } from "@/lib/coingecko/client";
 import {
   getCoinNews,
   getTokenInfo,
@@ -22,7 +22,9 @@ import type { TokenProgram } from "@/types/wallet";
 
 /** Per-token metadata lookups are one request each; cap them per audit. */
 export const MAX_TOKEN_INFO_LOOKUPS = 25;
-const TOKEN_INFO_CONCURRENCY = 5;
+const TOKEN_INFO_CONCURRENCY = 8;
+/** Positions worth less than this skip the holder lookup (they get a caveat instead). */
+const MIN_VALUE_FOR_INFO_USD = 1;
 
 /** Everything fetched for one audit. Only `balances` is mandatory. */
 export interface AuditInputs {
@@ -40,6 +42,7 @@ function describeFailure(what: string, error: unknown): string {
       return `${what} unavailable: the CoinGecko API key's plan does not include this endpoint.`;
     }
     if (error.status === 429) return `${what} unavailable: CoinGecko rate limit reached.`;
+    if (error.status === COINGECKO_TIMEOUT_STATUS) return `${what} unavailable: CoinGecko timed out.`;
     return `${what} unavailable (CoinGecko ${error.status}).`;
   }
   return `${what} unavailable.`;
@@ -62,6 +65,17 @@ async function mapSettled<T, R>(items: readonly T[], limit: number, fn: (item: T
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return { results: out, failures };
+}
+
+/** Solana RPC calls have no built-in timeout; token programs are optional enrichment. */
+const RPC_TIMEOUT_MS = 8_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Reads each mint's owning program in one RPC round-trip (owner only, no data). */
@@ -99,16 +113,25 @@ export async function collectAuditInputs(wallet: string): Promise<AuditInputs> {
   if (pnlResult.status === "fulfilled") pnl = pnlResult.value;
   else warnings.push(describeFailure("PnL history", pnlResult.reason));
 
-  const nonNativeMints = balances.data.attributes.balances
-    .filter((b) => b.token_type !== "native" && isValidSolanaAddress(b.address))
-    .map((b) => b.address);
+  const nonNative = balances.data.attributes.balances.filter(
+    (b) => b.token_type !== "native" && isValidSolanaAddress(b.address),
+  );
+  const nonNativeMints = nonNative.map((b) => b.address);
 
-  const infoMints = nonNativeMints.slice(0, MAX_TOKEN_INFO_LOOKUPS);
+  // Balances arrive sorted by USD value, so this keeps the largest positions. Dust (and
+  // positions CoinGecko cannot value) is skipped: its holder data would not change what
+  // the payer can spend, and each lookup is a separate request.
+  const infoCandidates = nonNative
+    .filter((b) => b.value_usd === null || b.value_usd >= MIN_VALUE_FOR_INFO_USD)
+    .map((b) => b.address);
+  const infoMints = infoCandidates.slice(0, MAX_TOKEN_INFO_LOOKUPS);
 
   const [marketResult, infoResult, programResult] = await Promise.allSettled([
     nonNativeMints.length > 0 ? getTokensMarketData(nonNativeMints) : Promise.resolve(new Map()),
     mapSettled(infoMints, TOKEN_INFO_CONCURRENCY, getTokenInfo),
-    nonNativeMints.length > 0 ? resolveTokenPrograms(nonNativeMints) : Promise.resolve(new Map()),
+    nonNativeMints.length > 0
+      ? withTimeout(resolveTokenPrograms(nonNativeMints), RPC_TIMEOUT_MS)
+      : Promise.resolve(new Map<string, TokenProgram>()),
   ]);
 
   let marketData = new Map<string, TokenMarketData>();
@@ -122,9 +145,9 @@ export async function collectAuditInputs(wallet: string): Promise<AuditInputs> {
       warnings.push(`Holder data missing for ${infoResult.value.failures} token(s).`);
     }
   }
-  if (nonNativeMints.length > MAX_TOKEN_INFO_LOOKUPS) {
+  if (nonNativeMints.length > infoMints.length) {
     warnings.push(
-      `Holder concentration checked for the top ${MAX_TOKEN_INFO_LOOKUPS} tokens by value only.`,
+      `Holder concentration checked for the ${infoMints.length} largest positions only; other tokens are marked "holder concentration unknown".`,
     );
   }
 

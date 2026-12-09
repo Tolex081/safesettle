@@ -18,9 +18,30 @@ export const SolanaAddressSchema = z
   .regex(BASE58_ADDRESS_REGEX, { error: "Invalid Solana address" });
 export type SolanaAddress = z.infer<typeof SolanaAddressSchema>;
 
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/** Number of bytes a base58 string decodes to (assumes the alphabet was already checked). */
+function base58ByteLength(value: string): number {
+  let leadingZeros = 0;
+  while (value[leadingZeros] === "1") leadingZeros++;
+  let n = 0n;
+  for (const ch of value) n = n * 58n + BigInt(BASE58_ALPHABET.indexOf(ch));
+  const hex = n === 0n ? "" : n.toString(16);
+  return leadingZeros + Math.ceil(hex.length / 2);
+}
+
+/**
+ * True for a well-formed transaction signature: base58 that decodes to exactly 64 bytes.
+ * The regex alone admits strings of the right length that decode to the wrong size,
+ * which RPC nodes reject with an opaque "Invalid param: WrongSize".
+ */
+export function isTransactionSignature(value: string): boolean {
+  return BASE58_SIGNATURE_REGEX.test(value) && base58ByteLength(value) === 64;
+}
+
 export const TransactionSignatureSchema = z
   .string()
-  .regex(BASE58_SIGNATURE_REGEX, { error: "Invalid transaction signature" });
+  .refine(isTransactionSignature, { error: "Invalid transaction signature" });
 export type TransactionSignature = z.infer<typeof TransactionSignatureSchema>;
 
 /**

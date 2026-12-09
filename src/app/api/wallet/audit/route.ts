@@ -1,9 +1,15 @@
 import { jsonError, jsonOk, parseSearchParams } from "@/lib/api/response";
 import { runWalletAudit } from "@/lib/audit";
-import { CoinGeckoApiError, CoinGeckoSchemaError } from "@/lib/coingecko/client";
+import { CoinGeckoApiError, CoinGeckoSchemaError, COINGECKO_TIMEOUT_STATUS } from "@/lib/coingecko/client";
 import { MissingEnvError } from "@/lib/env/server";
 import { isValidSolanaAddress } from "@/lib/solana/address";
 import { WalletAuditQuerySchema } from "@/types/wallet";
+
+/**
+ * Upper bound for one audit. Upstream calls carry their own timeouts (CoinGecko 5-10s,
+ * Gemini 20s in total), so a typical audit finishes well inside this.
+ */
+export const maxDuration = 60;
 
 /** GET /api/wallet/audit?address=<wallet> → ApiResponse<WalletAuditReport> */
 export async function GET(request: Request) {
@@ -30,6 +36,9 @@ export async function GET(request: Request) {
         );
       }
       if (error.status === 404) return jsonError("NOT_FOUND", "CoinGecko has no balance data for this wallet.");
+      if (error.status === COINGECKO_TIMEOUT_STATUS) {
+        return jsonError("UPSTREAM_ERROR", "CoinGecko took too long to return this wallet's balances. Try again in a moment.");
+      }
       return jsonError("UPSTREAM_ERROR", `CoinGecko error (${error.status}): ${error.message}`);
     }
     if (error instanceof CoinGeckoSchemaError) {

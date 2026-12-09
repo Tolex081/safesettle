@@ -80,6 +80,7 @@ function toCheckoutToken(pos: RawPosition, market: TokenMarketData | undefined, 
       priceUsd,
       poolReserveUsd: market.topPool?.attributes.reserve_in_usd ?? attrs?.total_reserve_in_usd ?? null,
       top10HolderPct: null,
+      expectHolderData: false,
       isTokenizedStock: false,
       onBondingCurve: attrs?.launchpad_details?.completed === false,
     });

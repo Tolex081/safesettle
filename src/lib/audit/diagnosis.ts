@@ -7,14 +7,20 @@ import { lossFactors, lossSeverity, type LossCandidate } from "./losses";
 
 /** Alias for the newest Flash model, which has a free API tier. Override with GEMINI_MODEL. */
 const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
-/** Lighter model tried when the main one is overloaded or rate-limited. */
+/** Lighter, faster model raced against the main one when it is slow or failing. */
 const BACKUP_GEMINI_MODEL = "gemini-flash-lite-latest";
-/** Statuses Google returns for overload or quota; worth another attempt. */
-const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
-const RETRY_DELAY_MS = 1_500;
-const ATTEMPT_TIMEOUT_MS = 25_000;
+/**
+ * Head start for the main model. If it has not answered by then (or fails sooner), the
+ * backup starts too and the first valid answer wins. Measured on 9 Dec 2026: the main
+ * alias often returned 503 after 1-9 s, while the lite model answered in 1-2 s.
+ */
+const PRIMARY_HEAD_START_MS = 7_000;
 /** Total time the AI narrative may add to an audit before falling back to rules. */
-const AI_BUDGET_MS = 50_000;
+const AI_BUDGET_MS = 20_000;
+/** When every model failed fast, retry the lighter one once after this pause... */
+const RETRY_PAUSE_MS = 1_000;
+/** ...but only if at least this much of the budget is left. */
+const RETRY_MIN_REMAINING_MS = 8_000;
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export interface DiagnosisContext {
@@ -167,80 +173,42 @@ const GeminiResponseSchema = z.object({
   promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
 });
 
-type GeminiAttempt = { kind: "ok"; res: Response } | { kind: "transient" } | { kind: "fatal" };
-
-/** One generateContent call. Overload, quota and network/timeout failures are "transient". */
-async function callGemini(model: string, apiKey: string, payload: string, timeoutMs: number): Promise<GeminiAttempt> {
+/**
+ * One generateContent call, parsed and checked. Returns null on any failure (HTTP error,
+ * timeout, abort, blocked or malformed output); the reason is logged.
+ */
+async function requestDiagnosis(
+  model: string,
+  apiKey: string,
+  payload: string,
+  ctx: DiagnosisContext,
+  signal: AbortSignal,
+): Promise<Diagnosis | null> {
   try {
     const res = await fetch(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
       body: payload,
     });
-    if (res.ok) return { kind: "ok", res };
-
-    const detail = (await res.text().catch(() => "")).slice(0, 300);
-    console.warn(`[audit] AI diagnosis failed on ${model}: ${res.status}${res.status === 429 ? " (rate-limited)" : ""} ${detail}`);
-    return TRANSIENT_STATUSES.has(res.status) ? { kind: "transient" } : { kind: "fatal" };
-  } catch (error) {
-    console.warn(`[audit] AI diagnosis request to ${model} failed`, error instanceof Error ? error.message : error);
-    return { kind: "transient" };
-  }
-}
-
-/**
- * Asks Gemini for the narrative: the configured model, once more after a short pause,
- * then a lighter backup model — but only while failures are transient (overload, quota,
- * network) and within AI_BUDGET_MS. Returns null when no key is configured, the model
- * declines, or every attempt fails — callers fall back to the rule-based diagnosis.
- */
-export async function aiDiagnosis(ctx: DiagnosisContext): Promise<Diagnosis | null> {
-  const env = getServerEnv();
-  const apiKey = env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-
-  const model = env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL;
-  const attempts = model === BACKUP_GEMINI_MODEL ? [model, model] : [model, model, BACKUP_GEMINI_MODEL];
-  const payload = JSON.stringify({
-    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-    contents: [{ role: "user", parts: [{ text: JSON.stringify(buildFacts(ctx)) }] }],
-    generationConfig: {
-      temperature: 0.3,
-      responseMimeType: "application/json",
-      responseSchema: GEMINI_RESPONSE_SCHEMA,
-    },
-  });
-
-  const deadline = Date.now() + AI_BUDGET_MS;
-  let res: Response | undefined;
-  for (const [i, attemptModel] of attempts.entries()) {
-    if (i > 0) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-    const remaining = deadline - Date.now();
-    if (remaining < 3_000) break;
-
-    const attempt = await callGemini(attemptModel, apiKey, payload, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
-    if (attempt.kind === "ok") {
-      res = attempt.res;
-      break;
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      console.warn(`[audit] AI diagnosis failed on ${model}: ${res.status}${res.status === 429 ? " (rate-limited)" : ""} ${detail}`);
+      return null;
     }
-    if (attempt.kind === "fatal") return null;
-  }
-  if (!res) return null;
 
-  try {
     const body = GeminiResponseSchema.parse(await res.json());
     const candidate = body.candidates?.[0];
     const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
     if (!text) {
       const why = body.promptFeedback?.blockReason ?? candidate?.finishReason ?? "empty response";
-      console.warn(`[audit] AI diagnosis unavailable (${why})`);
+      console.warn(`[audit] AI diagnosis unavailable on ${model} (${why})`);
       return null;
     }
 
     const parsed = AiDiagnosisSchema.safeParse(JSON.parse(text));
     if (!parsed.success) {
-      console.warn("[audit] AI diagnosis returned an unexpected shape");
+      console.warn(`[audit] AI diagnosis on ${model} returned an unexpected shape`);
       return null;
     }
 
@@ -258,7 +226,87 @@ export async function aiDiagnosis(ctx: DiagnosisContext): Promise<Diagnosis | nu
     const summary = parsed.data.summary.trim();
     return summary ? { summary, explanations } : null;
   } catch (error) {
-    console.warn("[audit] AI diagnosis failed", error instanceof Error ? error.message : error);
+    if (!signal.aborted) {
+      console.warn(`[audit] AI diagnosis request to ${model} failed`, error instanceof Error ? error.message : error);
+    }
     return null;
   }
+}
+
+/**
+ * Asks Gemini for the narrative with a hedged request: the configured model first, and
+ * the lighter backup model as soon as the main one fails or has not answered within
+ * PRIMARY_HEAD_START_MS. The first valid answer wins and the other request is aborted.
+ * Everything is bounded by AI_BUDGET_MS. Returns null when no key is configured or no
+ * model produced a valid answer in time — callers fall back to the rule-based diagnosis.
+ */
+export async function aiDiagnosis(ctx: DiagnosisContext): Promise<Diagnosis | null> {
+  const env = getServerEnv();
+  const apiKey = env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  const primary = env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL;
+  const backup = primary === BACKUP_GEMINI_MODEL ? null : BACKUP_GEMINI_MODEL;
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    contents: [{ role: "user", parts: [{ text: JSON.stringify(buildFacts(ctx)) }] }],
+    generationConfig: {
+      temperature: 0.3,
+      responseMimeType: "application/json",
+      responseSchema: GEMINI_RESPONSE_SCHEMA,
+    },
+  });
+
+  const cancel = new AbortController();
+  const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(AI_BUDGET_MS)]);
+
+  return new Promise<Diagnosis | null>((resolve) => {
+    let settled = false;
+    let running = 0;
+    let backupStarted = backup === null;
+    let headStart: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (result: Diagnosis | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(headStart);
+      cancel.abort(); // stop whichever request is still running
+      if (!result) console.warn("[audit] AI diagnosis unavailable; using the rule-based diagnosis");
+      resolve(result);
+    };
+
+    const startedAt = Date.now();
+    let retried = false;
+    const launch = (model: string) => {
+      running++;
+      void requestDiagnosis(model, apiKey, payload, ctx, signal).then((result) => {
+        running--;
+        if (result) return finish(result);
+        if (!backupStarted) return startBackup();
+        if (running > 0 || settled) return;
+        // Everything failed fast (typically 503 "high demand"): one more try of the
+        // lighter model after a short pause, if the budget still allows a full answer.
+        if (!retried && AI_BUDGET_MS - (Date.now() - startedAt) > RETRY_MIN_REMAINING_MS) {
+          retried = true;
+          running++;
+          setTimeout(() => {
+            running--;
+            if (!settled) launch(backup ?? primary);
+          }, RETRY_PAUSE_MS);
+          return;
+        }
+        finish(null);
+      });
+    };
+
+    const startBackup = () => {
+      if (backupStarted || settled || backup === null) return;
+      backupStarted = true;
+      launch(backup);
+    };
+
+    signal.addEventListener("abort", () => finish(null), { once: true });
+    launch(primary);
+    if (backup !== null) headStart = setTimeout(startBackup, PRIMARY_HEAD_START_MS);
+  });
 }

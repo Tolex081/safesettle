@@ -21,7 +21,7 @@ Built for **Long Tail: a Coingecko API Hackathon on Solana**, Consumer Apps trac
 
 On the live app, or locally after the setup below:
 
-1. **Audit a wallet.** On `/`, paste a Solana wallet address (for example the public exchange wallet `9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM`) and press the button. After 10 to 60 seconds you see the total value, the PnL, a diagnosis labelled *Written by Gemini* or *Rule-based*, and a holdings table in which each token is marked *Safe*, *High slippage* or *Risky / illiquid*, with its reason.
+1. **Audit a wallet.** On `/`, paste a Solana wallet address and press the button, or press **Try a sample wallet** (the public exchange wallet `9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM`). After about 3 to 20 seconds you see the total value, the PnL, a diagnosis labelled *Written by Gemini* or *Rule-based*, and a holdings table in which each token is marked *Safe*, *High slippage* or *Risky / illiquid*, with its reason.
 2. **Create an invoice.** On `/invoice/new`, enter a name, an amount in USDC and a receiving Solana wallet, then press **Create payment link**. You get a `/pay/<invoiceId>` link.
 3. **Pay it.** Open the link and connect a mainnet wallet (Phantom, Solflare or any Wallet Standard wallet). Pick a token. You see a live quote, refreshed every 30 seconds, showing how much of that token pays the invoice, along with its safety rating. *Risky* tokens are blocked. *High slippage* tokens need an explicit confirmation. Then sign. The invoice turns **Paid** once the transaction is verified on-chain. *Already paid?* lets anyone verify a payment by its transaction signature.
 
@@ -46,6 +46,8 @@ The risk scorer ([src/lib/risk/scorer.ts](src/lib/risk/scorer.ts)) turns this da
 - **Risky / illiquid:** the deepest pool holds less than $10k, or the top 10 holders own more than 85% of supply, or the swap's price impact is above 5%.
 - **High slippage:** the deepest pool holds less than $100k, or the top 10 holders own more than 50%, or the price impact is above 1%.
 - **Safe:** none of the above.
+
+Missing data is never read as safe: no price or no pool data makes a token *Risky / illiquid*, and when holder data could not be fetched the token is labelled "holder concentration unknown" so its rating visibly rests on liquidity alone.
 
 At checkout the same scorer runs on the token the payer picks, so SafeSettle refuses or warns before a risky swap.
 
@@ -93,7 +95,7 @@ All of them are listed in [.env.example](.env.example). It contains no real keys
 | `JUPITER_API_KEY` | Optional | Raises the Jupiter rate limit. The keyless limit is 0.5 requests per second. |
 | `GEMINI_API_KEY` | Optional | Google Gemini writes the diagnosis. Without it, the rule-based diagnosis is used. If Gemini is overloaded, the app retries and then tries a lighter model. |
 | `GEMINI_MODEL` | Optional | Defaults to `gemini-flash-latest` |
-| `REDIS_URL` or `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | Required when hosted | Invoice storage. Without them, invoices are saved as JSON files in `.data/`, which is fine locally but does not persist on serverless hosts. |
+| `REDIS_URL` or `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | Required when hosted | Invoice storage. Locally, without them, invoices are saved as JSON files in `.data/`. On Vercel the invoice routes return a clear "no invoice storage configured" error instead, because its filesystem does not persist (set `ALLOW_EPHEMERAL_INVOICES=1` only for a throwaway preview). |
 
 ### Checks
 
