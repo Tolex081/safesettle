@@ -1,5 +1,5 @@
 import "server-only";
-import type { PaymentInvoice } from "@/types/invoice";
+import type { PaymentInvoice, PaymentReceipt } from "@/types/invoice";
 
 /**
  * Persistence boundary for invoices. Route handlers depend only on this interface,
@@ -14,7 +14,7 @@ export interface InvoiceStore {
    * If it is already PAID (by this or another signature), returns it unchanged —
    * callers compare `settlementSignature` to tell the two apart.
    */
-  markPaid(id: string, settlementSignature: string): Promise<PaymentInvoice | null>;
+  markPaid(id: string, settlementSignature: string, receipt: PaymentReceipt | null): Promise<PaymentInvoice | null>;
 }
 
 export class InvoiceConflictError extends Error {

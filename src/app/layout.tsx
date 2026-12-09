@@ -36,7 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="flex min-h-full flex-col">
-        <div aria-hidden className="aurora" />
+        <div aria-hidden className="aurora print:hidden" />
         <MotionProvider>
           <WalletContextProvider>
             <Navbar />

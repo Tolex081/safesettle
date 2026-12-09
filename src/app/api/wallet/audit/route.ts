@@ -2,7 +2,9 @@ import { jsonError, jsonOk, parseSearchParams } from "@/lib/api/response";
 import { runWalletAudit } from "@/lib/audit";
 import { CoinGeckoApiError, CoinGeckoSchemaError, COINGECKO_TIMEOUT_STATUS } from "@/lib/coingecko/client";
 import { MissingEnvError } from "@/lib/env/server";
+import { saveReportSnapshot } from "@/lib/report/store";
 import { isValidSolanaAddress } from "@/lib/solana/address";
+import type { WalletAuditResponse } from "@/types/report";
 import { WalletAuditQuerySchema } from "@/types/wallet";
 
 /**
@@ -11,7 +13,7 @@ import { WalletAuditQuerySchema } from "@/types/wallet";
  */
 export const maxDuration = 60;
 
-/** GET /api/wallet/audit?address=<wallet> → ApiResponse<WalletAuditReport> */
+/** GET /api/wallet/audit?address=<wallet> → ApiResponse<WalletAuditResponse> */
 export async function GET(request: Request) {
   const query = parseSearchParams(request, WalletAuditQuerySchema);
   if (!query.ok) return query.response;
@@ -22,7 +24,10 @@ export async function GET(request: Request) {
   }
 
   try {
-    return jsonOk(await runWalletAudit(address));
+    const report = await runWalletAudit(address);
+    // The shareable card is saved here, from the server's own result, so it can't be forged.
+    const response: WalletAuditResponse = { ...report, shareId: await saveReportSnapshot(report) };
+    return jsonOk(response);
   } catch (error) {
     if (error instanceof MissingEnvError) {
       return jsonError("MISCONFIGURED", `Server is missing ${error.key}. Add it to .env.local.`);

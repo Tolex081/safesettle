@@ -3,6 +3,7 @@ import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CheckoutPanel } from "@/components/checkout/CheckoutPanel";
+import { solanaPayUrl } from "@/lib/checkout/solana-pay";
 import { getInvoiceStore } from "@/lib/invoice";
 import { InvoiceIdSchema } from "@/types/invoice";
 
@@ -52,5 +53,7 @@ async function InvoiceCheckout({ params }: Pick<PayPageProps, "params">) {
   const invoice = await getInvoiceStore().get(parsed.data);
   if (!invoice) notFound();
 
-  return <CheckoutPanel initialInvoice={invoice} />;
+  return (
+    <CheckoutPanel initialInvoice={invoice} solanaPayUrl={invoice.status === "PENDING" ? solanaPayUrl(invoice) : null} />
+  );
 }

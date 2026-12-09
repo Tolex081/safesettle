@@ -13,6 +13,7 @@ import { INK } from "@/lib/theme";
 import { callApi } from "@/lib/api/client";
 import { formatPct, formatTokenAmount, formatUsdcAmount } from "@/lib/format";
 import { baseUnitsToUiNumber } from "@/lib/solana/amounts";
+import { recommendPayToken, type PayTokenRecommendation } from "@/lib/checkout/recommend";
 import { getSolanaNetwork } from "@/lib/solana/connection";
 import { solscanTxUrl } from "@/lib/solana/explorer";
 import type { ApiFailure, ApiResponse } from "@/types/api";
@@ -21,6 +22,8 @@ import { isTransactionSignature } from "@/types/common";
 import type { ConfirmPaymentResult, PaymentInvoice } from "@/types/invoice";
 import type { SwapBuildResult, SwapQuoteResult } from "@/types/swap";
 import { InvoiceSummary } from "./InvoiceSummary";
+import { PayFromPhone } from "./PayFromPhone";
+import { PaymentReceiptView } from "./PaymentReceiptView";
 import { TokenPicker } from "./TokenPicker";
 
 const SLIPPAGE_OPTIONS_BPS = [50, 100, 200] as const;
@@ -77,7 +80,14 @@ function amount(raw: string, decimals: number): string {
   return formatTokenAmount(baseUnitsToUiNumber(raw, decimals));
 }
 
-export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoice }) {
+export function CheckoutPanel({
+  initialInvoice,
+  solanaPayUrl,
+}: {
+  initialInvoice: PaymentInvoice;
+  /** Solana Pay transfer request for the QR code; null once paid. */
+  solanaPayUrl: string | null;
+}) {
   const network = getSolanaNetwork();
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
@@ -112,8 +122,12 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
 
   const holdingsReady = holdings && holdings.key === holdingsKey ? holdings.result : null;
   const tokens = holdingsReady?.ok ? holdingsReady.data.tokens : [];
+  // Until the payer picks a token, the safest one that covers the invoice is preselected.
+  const recommendation = holdingsReady?.ok ? recommendPayToken(tokens, invoice.amountUsdc) : null;
   const selectedToken: CheckoutToken | null =
-    (payer && tokens.find((t) => t.mint === selectedMint)) || null;
+    (payer &&
+      (tokens.find((t) => t.mint === selectedMint) ?? tokens.find((t) => t.mint === recommendation?.mint))) ||
+    null;
 
   // ── Quote (refreshes every 30s while idle) ──
   const quoteKey =
@@ -247,30 +261,7 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
     return (
       <Sheet
         invoice={<InvoiceSummary invoice={invoice} network={network} />}
-        payer={
-          <section aria-live="polite">
-            <p className="inline-flex h-9 items-center gap-2 rounded-md bg-plate-safe px-3 text-ui font-semibold text-on-plate-safe">
-              <Check size={16} />
-              Payment received
-            </p>
-            <p className="mt-3 max-w-[48ch] text-ui leading-relaxed text-ink-2">
-              {amountLabel} USDC was delivered to {invoice.merchantName}&apos;s wallet and verified on-chain.
-            </p>
-            {invoice.settlementSignature ? (
-              <div className="mt-6 text-ui">
-                <InkLink
-                  href={solscanTxUrl(invoice.settlementSignature, network)}
-                  external
-                  tone="accent"
-                  icon={<ArrowUpRight size={14} />}
-                  className="font-medium"
-                >
-                  View transaction on Solscan
-                </InkLink>
-              </div>
-            ) : null}
-          </section>
-        }
+        payer={<PaymentReceiptView invoice={invoice} network={network} />}
       />
     );
   }
@@ -322,9 +313,15 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
                         {w}
                       </p>
                     ))}
+                    <Recommendation
+                      recommendation={recommendation}
+                      followed={selectedToken !== null && selectedToken.mint === recommendation?.mint}
+                      hasTokens={tokens.length > 0}
+                    />
                     <TokenPicker
                       tokens={tokens}
                       selectedMint={selectedToken?.mint ?? null}
+                      recommendedMint={recommendation?.mint ?? null}
                       onSelect={(mint) => {
                         setSelectedMint(mint);
                         if (pay.phase === "error") setPay({ phase: "idle" });
@@ -399,6 +396,16 @@ export function CheckoutPanel({ initialInvoice }: { initialInvoice: PaymentInvoi
             ) : null}
           </div>
 
+          {solanaPayUrl ? (
+            <PayFromPhone
+              url={solanaPayUrl}
+              invoiceId={invoice.id}
+              amountLabel={amountLabel}
+              defaultOpen={!payer}
+              onPaid={setInvoice}
+            />
+          ) : null}
+
           <VerifyBySignature disabled={busy} onVerify={(sig) => void verify(sig)} />
         </>
       }
@@ -428,6 +435,38 @@ function StepHead({ n, title, action }: { n: number; title: ReactNode; action?: 
         {title}
       </h2>
       {action ? <div className="text-label">{action}</div> : null}
+    </div>
+  );
+}
+
+/** Why the preselected token was chosen, or why none could be. */
+function Recommendation({
+  recommendation,
+  followed,
+  hasTokens,
+}: {
+  recommendation: PayTokenRecommendation | null;
+  followed: boolean;
+  hasTokens: boolean;
+}) {
+  if (!hasTokens) return null;
+  if (!recommendation) {
+    return (
+      <p className="mb-5 rounded-lg border border-rule bg-paper-deep px-4 py-3 text-small leading-relaxed text-ink-2">
+        None of your tokens both passes every safety check and covers this invoice, so nothing is preselected. You can
+        still pick one below; its live quote is checked before you pay.
+      </p>
+    );
+  }
+  return (
+    <div className="mb-5 flex items-start gap-3 rounded-lg border border-plate-safe/60 bg-plate-safe/10 px-4 py-3 text-small leading-relaxed">
+      <Check size={15} className="mt-[3px] shrink-0 text-safe" />
+      <p className="min-w-0 text-ink">
+        <span className="font-semibold">
+          {followed ? "Paying with" : "Recommended:"} {recommendation.symbol}.
+        </span>{" "}
+        <span className="text-ink-2">{recommendation.reason}</span>
+      </p>
     </div>
   );
 }

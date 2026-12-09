@@ -34,7 +34,9 @@ import {
   readComputeUnitPrice,
   toInstruction,
 } from "./transaction";
-import { fetchAndVerifyPayment } from "./verify";
+import { buildReceipt } from "./receipt";
+import { invoiceReference } from "./solana-pay";
+import { fetchAndVerifyPayment, type PaymentVerification } from "./verify";
 
 // ── Shared checks ─────────────────────────────────────────────
 
@@ -288,7 +290,6 @@ const CONFIRM_RETRY_MS = 1_500;
  * merchant's ATA. The client's word is never enough.
  */
 export async function confirmInvoicePayment({ invoiceId, signature }: ConfirmPaymentRequest): Promise<ConfirmPaymentResult> {
-  const store = getInvoiceStore();
   const invoice = await loadInvoice(invoiceId);
   if (invoice.status === "PAID") {
     if (invoice.settlementSignature === signature) return { state: "PAID", invoice };
@@ -299,14 +300,7 @@ export async function confirmInvoicePayment({ invoiceId, signature }: ConfirmPay
   for (let attempt = 1; attempt <= CONFIRM_ATTEMPTS; attempt++) {
     const outcome = await fetchAndVerifyPayment(connection, signature, invoice, getUsdcMint().toBase58());
     if (outcome.kind === "rejected") throw new CheckoutError("INVALID_REQUEST", outcome.reason);
-    if (outcome.kind === "verified") {
-      const updated = await store.markPaid(invoice.id, signature);
-      if (!updated) throw new CheckoutError("NOT_FOUND", "Invoice not found.");
-      if (updated.settlementSignature !== signature) {
-        throw new CheckoutError("CONFLICT", "This invoice was already settled by a different transaction.");
-      }
-      return { state: "PAID", invoice: updated };
-    }
+    if (outcome.kind === "verified") return settle(invoice, signature, outcome);
     if (attempt < CONFIRM_ATTEMPTS) await new Promise((r) => setTimeout(r, CONFIRM_RETRY_MS));
   }
   return {
@@ -314,4 +308,53 @@ export async function confirmInvoicePayment({ invoiceId, signature }: ConfirmPay
     invoice,
     reason: "The transaction is not visible on Solana yet. It may still be confirming — check again in a few seconds.",
   };
+}
+
+/** Marks a verified payment PAID with its receipt; a different winning signature is a conflict. */
+async function settle(
+  invoice: PaymentInvoice,
+  signature: string,
+  outcome: Extract<PaymentVerification, { kind: "verified" }>,
+): Promise<ConfirmPaymentResult> {
+  const receipt = await buildReceipt(outcome.tx, outcome.receivedRaw).catch((error: unknown) => {
+    console.warn("[confirm] receipt unavailable", error instanceof Error ? error.message : error);
+    return null;
+  });
+  const updated = await getInvoiceStore().markPaid(invoice.id, signature, receipt);
+  if (!updated) throw new CheckoutError("NOT_FOUND", "Invoice not found.");
+  if (updated.settlementSignature !== signature) {
+    throw new CheckoutError("CONFLICT", "This invoice was already settled by a different transaction.");
+  }
+  return { state: "PAID", invoice: updated };
+}
+
+// ── Detect (Solana Pay) ───────────────────────────────────────
+
+/** Recent transactions carrying the invoice's reference key that are checked per poll. */
+const DETECT_LOOKBACK = 10;
+
+/**
+ * Finds a payment made by scanning the invoice's Solana Pay QR code: lists transactions
+ * that carry its reference key and settles the first one that passes the same checks as
+ * a confirmed checkout payment. Transactions that fail the checks are skipped, not fatal:
+ * anyone can attach a reference key to an unrelated transfer.
+ */
+export async function detectInvoicePayment(invoiceId: string): Promise<ConfirmPaymentResult> {
+  const invoice = await loadInvoice(invoiceId);
+  if (invoice.status === "PAID") return { state: "PAID", invoice };
+
+  const connection = getConnection("confirmed");
+  const usdcMint = getUsdcMint().toBase58();
+  const signatures = await connection.getSignaturesForAddress(
+    invoiceReference(invoice.id),
+    { limit: DETECT_LOOKBACK },
+    "confirmed",
+  );
+  // Oldest first, so the transaction that paid first settles the invoice.
+  for (const entry of [...signatures].reverse()) {
+    if (entry.err) continue;
+    const outcome = await fetchAndVerifyPayment(connection, entry.signature, invoice, usdcMint);
+    if (outcome.kind === "verified") return settle(invoice, entry.signature, outcome);
+  }
+  return { state: "PENDING", invoice, reason: "No payment from the QR code yet." };
 }

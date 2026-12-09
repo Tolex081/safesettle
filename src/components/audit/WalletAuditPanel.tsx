@@ -8,7 +8,8 @@ import { InkLink } from "@/components/ui/InkLink";
 import { ScrollRise } from "@/components/ui/ScrollRise";
 import { callApi } from "@/lib/api/client";
 import { isValidSolanaAddress } from "@/lib/solana/address";
-import type { WalletAuditReport } from "@/types/wallet";
+import { ReportShare } from "@/components/report/ReportShare";
+import type { WalletAuditResponse } from "@/types/report";
 import { ReportDetail, ReportSummary } from "./AuditReportView";
 import { ChannelLanes } from "./ChannelLanes";
 
@@ -22,7 +23,7 @@ type AuditState =
   | { phase: "idle" }
   | { phase: "loading"; address: string }
   | { phase: "error"; message: string }
-  | { phase: "done"; report: WalletAuditReport };
+  | { phase: "done"; report: WalletAuditResponse };
 
 /**
  * The audit surface: heading and address field in one compact row, then the report's
@@ -54,7 +55,7 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
     try {
       // callApi turns network failures and non-JSON replies (e.g. a platform timeout page)
       // into an error envelope, so the message shown is always a real one.
-      const body = await callApi<WalletAuditReport>(`/api/wallet/audit?address=${encodeURIComponent(wallet)}`, {
+      const body = await callApi<WalletAuditResponse>(`/api/wallet/audit?address=${encodeURIComponent(wallet)}`, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -152,6 +153,7 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
         watch={state.phase === "done" ? state.report.timestamp : state.phase}
       >
         {state.phase === "done" ? <ReportSummary report={state.report} /> : null}
+        {state.phase === "done" ? <ReportShare report={state.report} shareId={state.report.shareId} /> : null}
         <ChannelLanes
           state={
             state.phase === "done"

@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "redis";
-import { PaymentInvoiceSchema, type PaymentInvoice } from "@/types/invoice";
+import { PaymentInvoiceSchema, PaymentReceiptSchema, type PaymentInvoice, type PaymentReceipt } from "@/types/invoice";
 import { InvoiceConflictError, type InvoiceStore } from "./store";
 
 /**
@@ -17,13 +17,14 @@ local o = cjson.decode(v)
 if o.status == 'PAID' then return v end
 o.status = 'PAID'
 o.settlementSignature = ARGV[1]
+if ARGV[2] ~= '' then o.receipt = cjson.decode(ARGV[2]) end
 local n = cjson.encode(o)
 redis.call('SET', KEYS[1], n)
 return n
 `;
 
 /** Runs one Redis command and returns its reply. */
-type RedisCommand = (args: string[]) => Promise<unknown>;
+export type RedisCommand = (args: string[]) => Promise<unknown>;
 
 export type RedisConfig = { kind: "url"; url: string } | { kind: "rest"; url: string; token: string };
 
@@ -67,12 +68,26 @@ function urlCommand(url: string): RedisCommand {
   };
 }
 
-export class RedisInvoiceStore implements InvoiceStore {
-  private readonly command: RedisCommand;
+const globalForRedis = globalThis as typeof globalThis & { __safesettleRedis?: RedisCommand | null };
 
-  constructor(config: RedisConfig) {
-    this.command = config.kind === "url" ? urlCommand(config.url) : restCommand(config.url, config.token);
+/**
+ * One Redis connection per server instance, shared by the invoice and report stores.
+ * Null when no Redis is configured.
+ */
+export function getSharedRedisCommand(): RedisCommand | null {
+  if (globalForRedis.__safesettleRedis === undefined) {
+    const config = redisConfigFromEnv();
+    globalForRedis.__safesettleRedis = config
+      ? config.kind === "url"
+        ? urlCommand(config.url)
+        : restCommand(config.url, config.token)
+      : null;
   }
+  return globalForRedis.__safesettleRedis;
+}
+
+export class RedisInvoiceStore implements InvoiceStore {
+  constructor(private readonly command: RedisCommand) {}
 
   private key(id: string): string {
     return `safesettle:invoice:${id}`;
@@ -94,8 +109,9 @@ export class RedisInvoiceStore implements InvoiceStore {
     return this.parse(await this.command(["GET", this.key(id)]));
   }
 
-  async markPaid(id: string, settlementSignature: string): Promise<PaymentInvoice | null> {
-    return this.parse(await this.command(["EVAL", PAID_SCRIPT, "1", this.key(id), settlementSignature]));
+  async markPaid(id: string, settlementSignature: string, receipt: PaymentReceipt | null): Promise<PaymentInvoice | null> {
+    const receiptJson = receipt ? JSON.stringify(PaymentReceiptSchema.parse(receipt)) : "";
+    return this.parse(await this.command(["EVAL", PAID_SCRIPT, "1", this.key(id), settlementSignature, receiptJson]));
   }
 }
 

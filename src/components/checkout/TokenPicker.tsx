@@ -20,10 +20,12 @@ function groupOf(t: CheckoutToken): (typeof GROUPS)[number]["key"] {
 function TokenOption({
   t,
   selected,
+  recommended,
   onSelect,
 }: {
   t: CheckoutToken;
   selected: boolean;
+  recommended: boolean;
   onSelect: (mint: string) => void;
 }) {
   const blocked = t.safetyStatus === "RISKY_ILLIQUID";
@@ -60,6 +62,11 @@ function TokenOption({
         <span className={`block truncate font-semibold ${blocked ? "text-ink-2" : "text-ink"}`}>
           {t.symbol}
           {t.isUsdc ? <span className="ml-2 text-caption font-normal text-ink-3">no swap needed</span> : null}
+          {recommended ? (
+            <span className="ml-2 inline-flex h-5 items-center rounded-[4px] bg-plate-safe px-1.5 align-[1px] text-caption font-semibold text-on-plate-safe">
+              Recommended
+            </span>
+          ) : null}
         </span>
         <span className="block truncate text-caption text-ink-3">
           {blocked ? (t.safetyReasons[0] ?? t.name) : t.name}
@@ -77,11 +84,13 @@ function TokenOption({
 export function TokenPicker({
   tokens,
   selectedMint,
+  recommendedMint,
   onSelect,
   disabled,
 }: {
   tokens: readonly CheckoutToken[];
   selectedMint: string | null;
+  recommendedMint: string | null;
   onSelect: (mint: string) => void;
   disabled: boolean;
 }) {
@@ -113,7 +122,13 @@ export function TokenPicker({
             )}
             <div className="mt-2 space-y-2">
               {group.map((t) => (
-                <TokenOption key={t.mint} t={t} selected={t.mint === selectedMint} onSelect={onSelect} />
+                <TokenOption
+                  key={t.mint}
+                  t={t}
+                  selected={t.mint === selectedMint}
+                  recommended={t.mint === recommendedMint}
+                  onSelect={onSelect}
+                />
               ))}
             </div>
           </div>
