@@ -5,7 +5,6 @@ export const API_ERROR_CODES = [
   "NOT_FOUND",
   /** The resource exists but its state forbids the action (e.g. paying a PAID invoice). */
   "CONFLICT",
-  "NOT_IMPLEMENTED",
   "UNSAFE_TOKEN",
   "RATE_LIMITED",
   "UPSTREAM_ERROR",

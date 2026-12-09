@@ -1,36 +1,126 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SafeSettle
 
-## Getting Started
+**See which of your Solana tokens you can really spend, and get paid in exact USDC by clients who hold any token.**
 
-First, run the development server:
+SafeSettle does two things:
+
+1. **Wallet audit ("Explain my loss").** Paste any Solana wallet address, or connect your wallet. You get one plain-language report: what the wallet is worth, its realised and unrealised PnL, and which tokens are *Safe*, *High slippage* or *Risky / illiquid*, with the reason for each. A short diagnosis explains where the losses came from.
+2. **USDC invoices.** A freelancer or merchant creates a payment link for an exact USDC amount. Their client opens it, connects a Solana wallet and pays with SOL, USDC or any liquid token they hold. The token is swapped so that the merchant receives **exactly** the invoiced USDC. The payment is then checked on-chain.
+
+**Live app:** https://safesettle-chi.vercel.app (Solana mainnet)
+
+Built for **Long Tail: a CoinGecko API Hackathon on Solana**, Consumer Apps track.
+
+| Wallet audit | Create an invoice | Pay an invoice |
+| --- | --- | --- |
+| ![Wallet audit with diagnosis and spendability of each holding](docs/screenshots/audit-report.png) | ![Invoice form with a preview of what the client will see](docs/screenshots/create-invoice.png) | ![Checkout page for a 125.50 USDC invoice](docs/screenshots/checkout.png) |
+
+---
+
+## Try it (do this, see that)
+
+On the live app, or locally after the setup below:
+
+1. **Audit a wallet.** On `/`, paste a Solana wallet address (for example the public exchange wallet `9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM`) and press the button. After 10 to 60 seconds you see the total value, the PnL, a diagnosis labelled *Written by Gemini* or *Rule-based*, and a holdings table in which each token is marked *Safe*, *High slippage* or *Risky / illiquid*, with its reason.
+2. **Create an invoice.** On `/invoice/new`, enter a name, an amount in USDC and a receiving Solana wallet, then press **Create payment link**. You get a `/pay/<invoiceId>` link.
+3. **Pay it.** Open the link and connect a mainnet wallet (Phantom, Solflare or any Wallet Standard wallet). Pick a token. You see a live quote, refreshed every 30 seconds, showing how much of that token pays the invoice, along with its safety rating. *Risky* tokens are blocked. *High slippage* tokens need an explicit confirmation. Then sign. The invoice turns **Paid** once the transaction is verified on-chain. *Already paid?* lets anyone verify a payment by its transaction signature.
+
+> Paying moves real funds on mainnet. Jupiter swaps are mainnet-only.
+
+---
+
+## How CoinGecko API is used
+
+CoinGecko is the data source for every price, PnL, liquidity and risk figure in the app. All calls go through a typed server-side client ([src/lib/coingecko](src/lib/coingecko)), and every response is checked with a schema.
+
+| Endpoint | Used for |
+| --- | --- |
+| `GET /onchain/wallets/{wallet}/balances` | The wallet's holdings and their USD value (audit) |
+| `GET /onchain/wallets/{wallet}/pnl` | Realised and unrealised PnL, per token and in total, which feeds "Explain my loss" |
+| `GET /onchain/networks/solana/tokens/multi/{mints}` | Price, 24h change and the deepest pool's liquidity for each token (audit and checkout) |
+| `GET /onchain/networks/solana/tokens/{mint}/info` | Holder concentration (top-10 share) and token details for the risk score |
+| `GET /news?coin_id=…` | Recent headlines for the biggest losers, quoted in their loss explanation |
+
+The risk scorer ([src/lib/risk/scorer.ts](src/lib/risk/scorer.ts)) turns this data into the three spendability states:
+
+- **Risky / illiquid:** the deepest pool holds less than $10k, or the top 10 holders own more than 85% of supply, or the swap's price impact is above 5%.
+- **High slippage:** the deepest pool holds less than $100k, or the top 10 holders own more than 50%, or the price impact is above 1%.
+- **Safe:** none of the above.
+
+At checkout the same scorer runs on the token the payer picks, so SafeSettle refuses or warns before a risky swap.
+
+Data is credited to CoinGecko and GeckoTerminal in the report footer.
+
+## How Solana is used
+
+- **Wallets:** Solana Wallet Adapter supports Phantom, Solflare and any Wallet Standard wallet. The connected wallet can be audited in one click.
+- **Exact-out payments:** the checkout asks the Jupiter Swap API for an *exact-out* quote and swap instructions (input: the payer's token; output: the exact invoice amount of USDC). It then builds **one versioned transaction** ([src/lib/checkout/transaction.ts](src/lib/checkout/transaction.ts)) that:
+  - creates the merchant's USDC associated token account if it is missing,
+  - runs the swap straight into that account,
+  - adds an SPL Memo naming the invoice ID (the payer's note stays off-chain).
+
+  The payer signs this transaction in their own wallet.
+- **On-chain verification:** [src/lib/checkout/verify.ts](src/lib/checkout/verify.ts) fetches the confirmed transaction from a Solana RPC. It accepts the payment only if the transaction succeeded, carries exactly one SafeSettle memo naming this invoice, and the merchant's USDC account (correct mint and owner) received at least the invoice amount. Only then is the invoice marked Paid, with a Solscan link.
+
+## Built during the hackathon
+
+The whole project was built during the hackathon. The first commit is dated 3 Dec 2026; see the git history. Nothing was carried over from an earlier project.
+
+---
+
+## Run it locally
+
+Requirements: Node.js 20 or newer, and npm.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/Tolex081/safesettle.git
+cd safesettle
+npm install
+cp .env.example .env.local   # then fill in the values below
+npm run dev                  # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Environment variables
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+All of them are listed in [.env.example](.env.example). It contains no real keys.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Needed? | What it does |
+| --- | --- | --- |
+| `COINGECKO_API_KEY` | **Required** | CoinGecko API key. The on-chain wallet endpoints need an Analyst plan or above. |
+| `COINGECKO_API_PLAN` | Required | `pro` (pro-api.coingecko.com) or `demo` |
+| `NEXT_PUBLIC_SOLANA_RPC_URL` | Recommended | A dedicated RPC (Helius, Triton, QuickNode). Without it the app falls back to the heavily rate-limited public endpoint. |
+| `NEXT_PUBLIC_SOLANA_NETWORK` | Optional | `mainnet-beta` (default) or `devnet`. Payments work on mainnet only. |
+| `JUPITER_API_KEY` | Optional | Raises the Jupiter rate limit. The keyless limit is 0.5 requests per second. |
+| `GEMINI_API_KEY` | Optional | Google Gemini writes the diagnosis. Without it, the rule-based diagnosis is used. If Gemini is overloaded, the app retries and then tries a lighter model. |
+| `GEMINI_MODEL` | Optional | Defaults to `gemini-flash-latest` |
+| `REDIS_URL` or `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | Required when hosted | Invoice storage. Without them, invoices are saved as JSON files in `.data/`, which is fine locally but does not persist on serverless hosts. |
 
-## Learn More
+### Checks
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run typecheck
+npm run lint
+npm run build
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```
+src/app/                    pages (/, /invoice/new, /pay/[invoiceId]) and API routes
+src/app/api/wallet/audit    GET: run a wallet audit
+src/app/api/invoice         POST: create an invoice, GET: read one; /confirm: verify a payment by signature
+src/app/api/swap            quote and build the exact-out payment transaction
+src/app/api/checkout        the payer's spendable holdings
+src/lib/coingecko           typed CoinGecko client, endpoints and schemas
+src/lib/risk                spendability scorer
+src/lib/audit               audit pipeline, loss selection, AI and rule-based diagnosis
+src/lib/checkout            quote, safety check, transaction building, on-chain verification
+src/lib/jupiter             Jupiter Swap API client
+src/lib/invoice             invoice store (Redis or local files)
+```
 
-## Deploy on Vercel
+## Stack
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zod, Solana web3.js and Wallet Adapter, Jupiter Swap API, CoinGecko API, Google Gemini (optional) and Redis. It is deployed on Vercel.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+*Not financial advice.*

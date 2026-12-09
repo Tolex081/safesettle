@@ -8,7 +8,6 @@ const STATUS_BY_CODE: Readonly<Record<ApiErrorCode, number>> = {
   CONFLICT: 409,
   UNSAFE_TOKEN: 422,
   RATE_LIMITED: 429,
-  NOT_IMPLEMENTED: 501,
   UPSTREAM_ERROR: 502,
   MISCONFIGURED: 503,
   INTERNAL_ERROR: 500,
@@ -61,8 +60,4 @@ export function parseSearchParams<S extends z.ZodType>(
   schema: S,
 ): ParseResult<z.output<S>> {
   return fromSafeParse(schema, Object.fromEntries(new URL(request.url).searchParams));
-}
-
-export function notImplemented(feature: string) {
-  return jsonError("NOT_IMPLEMENTED", `${feature} is not implemented yet.`);
 }

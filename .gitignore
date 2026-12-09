@@ -44,10 +44,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# stray create-next-app scaffold (not part of the app)
-/safesettle/
-
 # impeccable local cache
 .impeccable/hook.cache.json
-
-.vercel
