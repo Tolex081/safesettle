@@ -5,6 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Check, Warning } from "@/components/ui/Icon";
 import { InkLink } from "@/components/ui/InkLink";
+import { QrCode } from "@/components/ui/QrCode";
 import { callApi } from "@/lib/api/client";
 import { formatUsdcAmount } from "@/lib/format";
 import { isOnCurveAddress, shortenAddress } from "@/lib/solana/address";
@@ -185,6 +186,15 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
               </Button>
             </div>
           </Field>
+          <div className="mt-6 flex items-center gap-5">
+            <div className="shrink-0 rounded-lg border border-rule bg-white p-1.5">
+              <QrCode value={link} size={112} label="QR code of the payment link" />
+            </div>
+            <p className="max-w-[36ch] text-small leading-relaxed text-ink-2">
+              In person? Your client scans this to open the payment page on their phone. The page also shows a Solana
+              Pay code they can scan with a wallet app.
+            </p>
+          </div>
         </div>
         <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4 text-ui">
           <ButtonLink href={`/pay/${invoice.id}`}>Open payment page</ButtonLink>

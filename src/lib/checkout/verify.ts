@@ -8,7 +8,7 @@ import { MEMO_PROGRAM_ID, MEMO_V1_PROGRAM_ID } from "./transaction";
 export type PaymentVerification =
   | { kind: "not_found" }
   | { kind: "rejected"; reason: string }
-  | { kind: "verified"; receivedRaw: bigint };
+  | { kind: "verified"; receivedRaw: bigint; tx: ParsedTransactionWithMeta };
 
 const MEMO_PROGRAMS = new Set([MEMO_PROGRAM_ID.toBase58(), MEMO_V1_PROGRAM_ID.toBase58()]);
 
@@ -90,7 +90,7 @@ export function verifyPaymentTransaction(
   if (received < expected) {
     return { kind: "rejected", reason: `The merchant received ${received} base units of USDC, less than the ${expected} invoiced.` };
   }
-  return { kind: "verified", receivedRaw: received };
+  return { kind: "verified", receivedRaw: received, tx };
 }
 
 export async function fetchAndVerifyPayment(

@@ -33,6 +33,26 @@ export const INVOICE_STATUSES = ["PENDING", "PAID"] as const;
 export const InvoiceStatusSchema = z.enum(INVOICE_STATUSES);
 export type InvoiceStatus = z.infer<typeof InvoiceStatusSchema>;
 
+/**
+ * What the payment looked like, read from the settling transaction when it was verified.
+ * Amounts are exact decimal strings; the USD figure is CoinGecko's price at verification.
+ */
+export const PaymentReceiptSchema = z.object({
+  payerWallet: SolanaAddressSchema,
+  /** The token the payer spent; null if it could not be read from the transaction. */
+  paidWith: z
+    .object({ mint: SolanaAddressSchema, symbol: z.string().min(1).max(64), amount: z.string().max(48) })
+    .nullable(),
+  /** USD value of `paidWith` when the payment was verified; null without a price. */
+  paidWithUsd: z.number().nonnegative().nullable(),
+  usdcDelivered: z.string().max(48),
+  networkFeeSol: z.string().max(24),
+  /** Block time of the transaction; null if the node did not report one. */
+  paidAt: IsoTimestampSchema.nullable(),
+  verifiedAt: IsoTimestampSchema,
+});
+export type PaymentReceipt = z.infer<typeof PaymentReceiptSchema>;
+
 export const PaymentInvoiceSchema = z
   .object({
     id: InvoiceIdSchema,
@@ -46,6 +66,8 @@ export const PaymentInvoiceSchema = z
     status: InvoiceStatusSchema,
     /** Signature of the settling transaction; required once PAID. */
     settlementSignature: TransactionSignatureSchema.nullable(),
+    /** Set with PAID by payments verified since receipts were added; absent on older invoices. */
+    receipt: PaymentReceiptSchema.nullable().optional(),
   })
   .refine((inv) => inv.status !== "PAID" || inv.settlementSignature !== null, {
     error: "A PAID invoice must carry its settlement signature",
@@ -84,3 +106,9 @@ export const ConfirmPaymentResultSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("PENDING"), invoice: PaymentInvoiceSchema, reason: z.string() }),
 ]);
 export type ConfirmPaymentResult = z.infer<typeof ConfirmPaymentResultSchema>;
+
+/** POST /api/invoice/detect — looks for a Solana Pay (QR code) payment of the invoice. */
+export const DetectPaymentRequestSchema = z.object({
+  invoiceId: InvoiceIdSchema,
+});
+export type DetectPaymentRequest = z.infer<typeof DetectPaymentRequestSchema>;

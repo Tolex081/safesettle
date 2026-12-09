@@ -61,7 +61,7 @@ function ActiveNavLinks() {
 
 export function Navbar() {
   return (
-    <header className="sticky top-0 z-40 bg-paper/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 bg-paper/85 backdrop-blur-md print:hidden">
       <nav
         aria-label="Main"
         className="mx-auto grid max-w-[1312px] grid-cols-[1fr_auto] items-center gap-x-6 px-5 sm:px-10 md:flex md:h-16 md:justify-between"

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { FileInvoiceStore } from "./file-store";
-import { RedisInvoiceStore, redisConfigFromEnv } from "./redis-store";
+import { getSharedRedisCommand, RedisInvoiceStore } from "./redis-store";
 import type { InvoiceStore } from "./store";
 
 export { InvoiceConflictError, type InvoiceStore } from "./store";
@@ -21,7 +21,7 @@ export class InvoiceStoreNotConfiguredError extends Error {
 }
 
 function createStore(): InvoiceStore {
-  const redis = redisConfigFromEnv();
+  const redis = getSharedRedisCommand();
   if (redis) return new RedisInvoiceStore(redis);
   // Vercel's filesystem is read-only apart from a per-instance, ephemeral /tmp: an
   // invoice written there can 404 on the next request. Fail loudly instead, unless the

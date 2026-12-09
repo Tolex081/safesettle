@@ -1,7 +1,7 @@
 import "server-only";
 import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { InvoiceIdSchema, PaymentInvoiceSchema, type PaymentInvoice } from "@/types/invoice";
+import { InvoiceIdSchema, PaymentInvoiceSchema, type PaymentInvoice, type PaymentReceipt } from "@/types/invoice";
 import { InvoiceConflictError, type InvoiceStore } from "./store";
 
 /**
@@ -72,11 +72,11 @@ export class FileInvoiceStore implements InvoiceStore {
     return PaymentInvoiceSchema.parse(JSON.parse(raw));
   }
 
-  markPaid(id: string, settlementSignature: string): Promise<PaymentInvoice | null> {
+  markPaid(id: string, settlementSignature: string, receipt: PaymentReceipt | null): Promise<PaymentInvoice | null> {
     return this.withLock(id, async () => {
       const current = await this.get(id);
       if (!current || current.status === "PAID") return current;
-      const paid = PaymentInvoiceSchema.parse({ ...current, status: "PAID", settlementSignature });
+      const paid = PaymentInvoiceSchema.parse({ ...current, status: "PAID", settlementSignature, receipt });
       await this.write(paid);
       return paid;
     });

@@ -22,8 +22,11 @@ Built for **Long Tail: a Coingecko API Hackathon on Solana**, Consumer Apps trac
 On the live app, or locally after the setup below:
 
 1. **Audit a wallet.** On `/`, paste a Solana wallet address and press the button, or press **Try a sample wallet** (the public exchange wallet `9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM`). After about 3 to 20 seconds you see the total value, the PnL, a diagnosis labelled *Written by Gemini* or *Rule-based*, and a holdings table in which each token is marked *Safe*, *High slippage* or *Risky / illiquid*, with its reason.
-2. **Create an invoice.** On `/invoice/new`, enter a name, an amount in USDC and a receiving Solana wallet, then press **Create payment link**. You get a `/pay/<invoiceId>` link.
-3. **Pay it.** Open the link and connect a mainnet wallet (Phantom, Solflare or any Wallet Standard wallet). Pick a token. You see a live quote, refreshed every 30 seconds, showing how much of that token pays the invoice, along with its safety rating. *Risky* tokens are blocked. *High slippage* tokens need an explicit confirmation. Then sign. The invoice turns **Paid** once the transaction is verified on-chain. *Already paid?* lets anyone verify a payment by its transaction signature.
+   You also get a **safety grade** (A to F): the share of the wallet's value in risky tokens, counted in full, and high-slippage tokens, counted at half. **Share on X** or **Copy link** gives a `/report/<id>` page whose link unfurls into a report-card image.
+2. **Create an invoice.** On `/invoice/new`, enter a name, an amount in USDC and a receiving Solana wallet, then press **Create payment link**. You get a `/pay/<invoiceId>` link and a QR code of it for in-person payments.
+3. **Pay it.** Open the link and connect a mainnet wallet (Phantom, Solflare or any Wallet Standard wallet). SafeSettle preselects the safest token that covers the invoice: USDC if you hold enough, then SOL or USDT, then any other token that passed every check. It also says why it picked that token. You can pick another. You see a live quote, refreshed every 30 seconds, showing how much of that token pays the invoice, along with its safety rating. *Risky* tokens are blocked. *High slippage* tokens need an explicit confirmation. Then sign. The invoice turns **Paid** once the transaction is verified on-chain. *Already paid?* lets anyone verify a payment by its transaction signature.
+4. **Or pay from a phone.** Without a wallet connected, the payment page shows a **Solana Pay QR code** for the exact USDC amount. Scan it with Phantom or Solflare and the page turns Paid on its own once the payment is verified.
+5. **Keep the receipt.** A paid invoice shows a receipt, also at `/receipt/<invoiceId>`. It lists the token and amount the payer spent and its USD value at payment time (from CoinGecko), the USDC the merchant received, the network fee and the transaction. It can be printed or saved as a PDF.
 
 > Paying moves real funds on mainnet. Jupiter swaps are mainnet-only.
 
@@ -51,7 +54,9 @@ Missing data is never read as safe: no price or no pool data makes a token *Risk
 
 At checkout the same scorer runs on the token the payer picks, so SafeSettle refuses or warns before a risky swap.
 
-Following the [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide), a linked "Powered by Coingecko API" credit sits directly below the audit report and below the checkout's token list, the two places where its data is shown.
+CoinGecko prices also give each receipt the USD value of what the payer spent, measured when the payment was verified.
+
+Following the [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide), a linked "Powered by Coingecko API" credit appears wherever its data is shown: below the audit report, below the checkout's token list, on the report card page and its image, and on receipts.
 
 ## How Solana is used
 
@@ -63,6 +68,7 @@ Following the [Coingecko attribution guide](https://brand.coingecko.com/resource
 
   The payer signs this transaction in their own wallet.
 - **On-chain verification:** [src/lib/checkout/verify.ts](src/lib/checkout/verify.ts) fetches the confirmed transaction from a Solana RPC. It accepts the payment only if the transaction succeeded, carries exactly one SafeSettle memo naming this invoice, and the merchant's USDC account (correct mint and owner) received at least the invoice amount. Only then is the invoice marked Paid, with a Solscan link.
+- **Solana Pay:** each invoice also has a [Solana Pay](https://docs.solanapay.com/spec) transfer request ([src/lib/checkout/solana-pay.ts](src/lib/checkout/solana-pay.ts)). It asks for the exact USDC amount, includes the same invoice memo, and adds a reference key derived from the invoice ID. While the QR code is open, the page polls `/api/invoice/detect`. That endpoint finds transactions carrying the reference key and runs the same verification on them.
 
 ## Built during the hackathon
 
@@ -108,15 +114,16 @@ npm run build
 ## Project layout
 
 ```
-src/app/                    pages (/, /invoice/new, /pay/[invoiceId]) and API routes
+src/app/                    pages (/, /invoice/new, /pay/[invoiceId], /receipt/[invoiceId], /report/[id]) and API routes
 src/app/api/wallet/audit    GET: run a wallet audit
-src/app/api/invoice         POST: create an invoice, GET: read one; /confirm: verify a payment by signature
+src/app/api/invoice         POST: create an invoice, GET: read one; /confirm: verify a payment by signature; /detect: find a Solana Pay payment
 src/app/api/swap            quote and build the exact-out payment transaction
 src/app/api/checkout        the payer's spendable holdings
 src/lib/coingecko           typed Coingecko client, endpoints and schemas
 src/lib/risk                spendability scorer
 src/lib/audit               audit pipeline, loss selection, AI and rule-based diagnosis
-src/lib/checkout            quote, safety check, transaction building, on-chain verification
+src/lib/checkout            quote, safety check, token recommendation, transaction building, verification, receipts, Solana Pay
+src/lib/report              wallet safety grade and shareable report cards (Redis or local files)
 src/lib/jupiter             Jupiter Swap API client
 src/lib/invoice             invoice store (Redis or local files)
 ```
