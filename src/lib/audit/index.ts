@@ -17,7 +17,7 @@ export class AuditInvariantError extends Error {
 /**
  * Full "Explain My Loss" audit for one Solana wallet:
  * balances → market/holder/program data → per-token safety score → PnL → loss
- * explanations (Claude when configured, rules otherwise).
+ * explanations (Gemini when configured, rules otherwise).
  */
 export async function runWalletAudit(walletAddress: string): Promise<WalletAuditReport> {
   const inputs = await collectAuditInputs(walletAddress);

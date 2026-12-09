@@ -207,7 +207,7 @@ export function ReportDetail({ report }: { report: WalletAuditReport }) {
           <PanelHead
             id="diagnosis-heading"
             title="Diagnosis"
-            note={report.diagnosisSource === "ai" ? "Written by Claude" : "Rule-based"}
+            note={report.diagnosisSource === "ai" ? "Written by Gemini" : "Rule-based"}
           />
           <p className="px-6 py-5 text-body leading-[1.65] text-ink">{report.aiDiagnosisSummary}</p>
         </section>

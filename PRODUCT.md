@@ -26,7 +26,7 @@ Honest risk plus exact settlement. SafeSettle tells people plainly which tokens 
 - Routes: `/` wallet audit ("Explain my loss"), `/invoice/new` create invoice, `/pay/[invoiceId]` checkout.
 - Wallets: Wallet Standard wallets, plus Phantom and Solflare adapters; network is mainnet-beta or devnet (shown in the nav).
 - Data: CoinGecko and GeckoTerminal for prices, liquidity and holder concentration; Jupiter Swap API for quotes and transactions; Solscan for explorer links.
-- The diagnosis is written by Claude when an Anthropic key is set, otherwise rule-based; the UI labels which.
+- The diagnosis is written by Google Gemini when a Gemini key is set, otherwise rule-based; the UI labels which.
 
 ## Capabilities and Constraints
 

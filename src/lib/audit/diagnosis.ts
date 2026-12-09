@@ -1,13 +1,13 @@
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { getServerEnv } from "@/lib/env/server";
 import { formatPct, formatUsd } from "@/lib/format";
 import type { TokenHolding, TokenLossExplanation } from "@/types/wallet";
 import { lossFactors, lossSeverity, type LossCandidate } from "./losses";
 
-const DIAGNOSIS_MODEL = "claude-opus-5-5";
+/** Alias for the newest Flash model, which has a free API tier. Override with GEMINI_MODEL. */
+const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
+const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export interface DiagnosisContext {
   totalValueUsd: number;
@@ -59,7 +59,7 @@ export function ruleBasedSummary(ctx: DiagnosisContext): string {
   return parts.join(" ");
 }
 
-// ── LLM diagnosis (Claude) ────────────────────────────────────
+// ── LLM diagnosis (Gemini) ────────────────────────────────────
 
 const AiDiagnosisSchema = z.object({
   summary: z.string(),
@@ -124,35 +124,92 @@ function buildFacts(ctx: DiagnosisContext) {
   };
 }
 
+
+/** Gemini's structured-output schema (OpenAPI subset) mirroring AiDiagnosisSchema. */
+const GEMINI_RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    summary: { type: "STRING" },
+    explanations: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          mint: { type: "STRING" },
+          headline: { type: "STRING" },
+          reason: { type: "STRING" },
+          severity: { type: "STRING", enum: ["low", "medium", "high"] },
+        },
+        required: ["mint", "headline", "reason", "severity"],
+      },
+    },
+  },
+  required: ["summary", "explanations"],
+} as const;
+
+const GeminiResponseSchema = z.object({
+  candidates: z
+    .array(
+      z.object({
+        finishReason: z.string().optional(),
+        content: z.object({ parts: z.array(z.object({ text: z.string().optional() })).optional() }).optional(),
+      }),
+    )
+    .optional(),
+  promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
+});
+
 /**
- * Asks Claude for the narrative. Returns null when no key is configured, the model
+ * Asks Gemini for the narrative. Returns null when no key is configured, the model
  * declines, or anything fails — callers fall back to the rule-based diagnosis.
  */
 export async function aiDiagnosis(ctx: DiagnosisContext): Promise<Diagnosis | null> {
-  const apiKey = getServerEnv().ANTHROPIC_API_KEY;
+  const env = getServerEnv();
+  const apiKey = env.GEMINI_API_KEY;
   if (!apiKey) return null;
 
-  const client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 });
+  const model = env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL;
 
   try {
-    const response = await client.beta.messages.parse({
-      model: DIAGNOSIS_MODEL,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: betaZodOutputFormat(AiDiagnosisSchema) },
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: JSON.stringify(buildFacts(ctx)) }],
+    const res = await fetch(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: "user", parts: [{ text: JSON.stringify(buildFacts(ctx)) }] }],
+        generationConfig: {
+          temperature: 0.3,
+          responseMimeType: "application/json",
+          responseSchema: GEMINI_RESPONSE_SCHEMA,
+        },
+      }),
     });
 
-    if (response.stop_reason === "refusal" || !response.parsed_output) {
-      console.warn(`[audit] AI diagnosis unavailable (stop_reason=${response.stop_reason})`);
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      console.warn(`[audit] AI diagnosis failed: ${res.status}${res.status === 429 ? " (rate-limited)" : ""} ${detail}`);
+      return null;
+    }
+
+    const body = GeminiResponseSchema.parse(await res.json());
+    const candidate = body.candidates?.[0];
+    const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    if (!text) {
+      const why = body.promptFeedback?.blockReason ?? candidate?.finishReason ?? "empty response";
+      console.warn(`[audit] AI diagnosis unavailable (${why})`);
+      return null;
+    }
+
+    const parsed = AiDiagnosisSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) {
+      console.warn("[audit] AI diagnosis returned an unexpected shape");
       return null;
     }
 
     const allowed = new Set(ctx.candidates.map((c) => c.mint));
     const explanations: Diagnosis["explanations"] = new Map();
-    for (const e of response.parsed_output.explanations) {
+    for (const e of parsed.data.explanations) {
       if (!allowed.has(e.mint) || !e.headline.trim() || !e.reason.trim()) continue;
       explanations.set(e.mint, {
         headline: e.headline.trim().slice(0, 160),
@@ -161,16 +218,10 @@ export async function aiDiagnosis(ctx: DiagnosisContext): Promise<Diagnosis | nu
       });
     }
 
-    const summary = response.parsed_output.summary.trim();
+    const summary = parsed.data.summary.trim();
     return summary ? { summary, explanations } : null;
   } catch (error) {
-    if (error instanceof Anthropic.RateLimitError) {
-      console.warn("[audit] AI diagnosis rate-limited");
-    } else if (error instanceof Anthropic.APIError) {
-      console.warn(`[audit] AI diagnosis failed: ${error.status} ${error.message}`);
-    } else {
-      console.warn("[audit] AI diagnosis failed", error);
-    }
+    console.warn("[audit] AI diagnosis failed", error instanceof Error ? error.message : error);
     return null;
   }
 }

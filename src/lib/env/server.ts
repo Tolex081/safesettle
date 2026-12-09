@@ -9,7 +9,8 @@ const serverEnvSchema = z.object({
   COINGECKO_API_KEY: optionalSecret,
   COINGECKO_API_PLAN: z.preprocess(emptyToUndefined, z.enum(COINGECKO_PLANS).default("pro")),
   JUPITER_API_KEY: optionalSecret,
-  ANTHROPIC_API_KEY: optionalSecret,
+  GEMINI_API_KEY: optionalSecret,
+  GEMINI_MODEL: optionalSecret,
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -25,7 +26,7 @@ export function getServerEnv(): ServerEnv {
   return cached;
 }
 
-export type SecretEnvKey = "COINGECKO_API_KEY" | "JUPITER_API_KEY" | "ANTHROPIC_API_KEY";
+export type SecretEnvKey = "COINGECKO_API_KEY" | "JUPITER_API_KEY" | "GEMINI_API_KEY";
 
 /** Returns the secret or throws `MissingEnvError` — call at request time, not module load. */
 export function requireServerEnv(key: SecretEnvKey): string {
