@@ -21,12 +21,15 @@ Built for **Long Tail: a Coingecko API Hackathon on Solana**, Consumer Apps trac
 
 On the live app, or locally after the setup below:
 
-1. **Audit a wallet.** On `/`, paste a Solana wallet address and press the button, or press **Try a sample wallet** (the public exchange wallet `9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM`). After about 3 to 20 seconds you see the total value, the PnL, a diagnosis labelled *Written by Gemini* or *Rule-based*, and a holdings table in which each token is marked *Safe*, *High slippage* or *Risky / illiquid*, with its reason.
+1. **Audit a wallet.** On `/`, paste a Solana wallet address and press the button, or press one of the **sample wallet** pills: `C8BSJt7GVYZNpkLTM9rHFzh1VQm14bYQPQFS77NSSugG`, `5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1`, `5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9` (holds tokenized stocks such as TSLAx and CRCLx) or the public exchange wallet `9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM`. After about 3 to 20 seconds you see the total value, the PnL, a diagnosis labelled *Written by Gemini* or *Rule-based*, and a holdings table in which each token is marked *Safe*, *High slippage* or *Risky / illiquid*, with its reason.
+   Tokenized stocks (xStocks such as TSLAx, Ondo tokens such as CRCLon) carry a **Tokenized stock** badge and a note on their thinner liquidity outside US trading hours.
+   Every *High slippage* or *Risky / illiquid* holding, and any holding at an unrealised loss, has a **Convert to Safe USDC** action (step 6).
    You also get a **safety grade** (A to F): the share of the wallet's value in risky tokens, counted in full, and high-slippage tokens, counted at half. **Share on X** or **Copy link** gives a `/report/<id>` page whose link unfurls into a report-card image.
 2. **Create an invoice.** On `/invoice/new`, enter a name, an amount in USDC and a receiving Solana wallet, then press **Create payment link**. You get a `/pay/<invoiceId>` link and a QR code of it for in-person payments.
-3. **Pay it.** Open the link and connect a mainnet wallet (Phantom, Solflare or any Wallet Standard wallet). SafeSettle preselects the safest token that covers the invoice: USDC if you hold enough, then SOL or USDT, then any other token that passed every check. It also says why it picked that token. You can pick another. You see a live quote, refreshed every 30 seconds, showing how much of that token pays the invoice, along with its safety rating. *Risky* tokens are blocked. *High slippage* tokens need an explicit confirmation. Then sign. The invoice turns **Paid** once the transaction is verified on-chain. *Already paid?* lets anyone verify a payment by its transaction signature.
+3. **Pay it.** Open the link and connect a mainnet wallet (Phantom, Solflare or any Wallet Standard wallet). **Smart Pay** preselects the best token to pay with and shows why, with a badge such as *No swap · Safe* or *Lowest slippage · Safe*. It ranks the *Safe* tokens that cover the invoice: USDC first, then the lowest price impact estimated from CoinGecko pool depth. It avoids selling a token that is up 15% or more in 24 hours, and a tokenized stock while US markets are closed, when a cleaner option exists. If only *High slippage* tokens qualify, it suggests one but never preselects it. You can pick another token, and **Use best token** switches back. You see a live quote, refreshed every 30 seconds, showing how much of that token pays the invoice, along with its safety rating. *Risky* tokens are blocked. *High slippage* tokens need an explicit confirmation. Then sign. The invoice turns **Paid** once the transaction is verified on-chain. *Already paid?* lets anyone verify a payment by its transaction signature.
 4. **Or pay from a phone.** Without a wallet connected, the payment page shows a **Solana Pay QR code** for the exact USDC amount. Scan it with Phantom or Solflare and the page turns Paid on its own once the payment is verified.
-5. **Keep the receipt.** A paid invoice shows a receipt, also at `/receipt/<invoiceId>`. It lists the token and amount the payer spent and its USD value at payment time (from CoinGecko), the USDC the merchant received, the network fee and the transaction. It can be printed or saved as a PDF.
+5. **Keep the receipt.** A paid invoice shows a **Verified Safe Receipt**, also at `/receipt/<invoiceId>`. It lists the USDC the merchant received, the recipient, the token and amount the payer spent and its USD value (from CoinGecko), and that token's safety tier, quoted price impact, pool liquidity and top-10 holder share. The safety figures are recorded by the server from the live quote it built the payment on; if the payment was made elsewhere, they are read from CoinGecko when it is verified and labelled so. It also shows the network fee and a Solscan link. **Copy receipt summary** copies a plain-text proof; **Copy receipt link** shares the page. It can be printed or saved as a PDF.
+6. **Convert a risky token to USDC.** From an audit, press **Convert to Safe USDC** on a holding, or open `/convert`. Connect the wallet that holds the token, choose 25%, 50% or all of it and a slippage limit. A live Jupiter *exact-in* quote shows the USDC you receive, the minimum after slippage, the price impact, how far that is from the CoinGecko value, and the token's safety rating. Anything short of *Safe* needs an explicit confirmation, and quotes that move the price more than 15% are refused. The USDC lands in your own wallet.
 
 > Paying moves real funds on mainnet. Jupiter swaps are mainnet-only.
 
@@ -52,11 +55,13 @@ The risk scorer ([src/lib/risk/scorer.ts](src/lib/risk/scorer.ts)) turns this da
 
 Missing data is never read as safe: no price or no pool data makes a token *Risky / illiquid*, and when holder data could not be fetched the token is labelled "holder concentration unknown" so its rating visibly rests on liquidity alone.
 
-At checkout the same scorer runs on the token the payer picks, so SafeSettle refuses or warns before a risky swap.
+At checkout the same scorer runs on the token the payer picks, so SafeSettle refuses or warns before a risky swap. **Smart Pay** ranks the payer's tokens on the deepest pool's reserve and 24h price change from the multi-token endpoint. **Convert to Safe USDC** re-scores the token on its live sell quote.
 
-CoinGecko prices also give each receipt the USD value of what the payer spent, measured when the payment was verified.
+Tokenized stocks are recognised from CoinGecko categories (stock or equity), from names such as "Tesla xStock" or "(Ondo Tokenized)", and from tickers such as TSLAx or CRCLon on Token-2022 mints.
 
-Following the [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide), a linked "Powered by Coingecko API" credit appears wherever its data is shown: below the audit report, below the checkout's token list, on the report card page and its image, and on receipts.
+CoinGecko prices also give each receipt the USD value of what the payer spent, measured when the payment was verified, and its liquidity and holder figures form the receipt's safety snapshot.
+
+Following the [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide), a linked "Powered by Coingecko API" credit appears wherever its data is shown: below the audit report, below the checkout's token list, on the convert page, on the report card page and its image, and on receipts.
 
 ## How Solana is used
 
@@ -68,6 +73,7 @@ Following the [Coingecko attribution guide](https://brand.coingecko.com/resource
 
   The payer signs this transaction in their own wallet.
 - **On-chain verification:** [src/lib/checkout/verify.ts](src/lib/checkout/verify.ts) fetches the confirmed transaction from a Solana RPC. It accepts the payment only if the transaction succeeded, carries exactly one SafeSettle memo naming this invoice, and the merchant's USDC account (correct mint and owner) received at least the invoice amount. Only then is the invoice marked Paid, with a Solscan link.
+- **Convert to Safe USDC:** [src/lib/convert/service.ts](src/lib/convert/service.ts) asks Jupiter for an *exact-in* quote (sell exactly this much) and builds one versioned transaction. If needed, it first opens the owner's own USDC account, then swaps into it. The owner signs; SafeSettle never holds funds.
 - **Solana Pay:** each invoice also has a [Solana Pay](https://docs.solanapay.com/spec) transfer request ([src/lib/checkout/solana-pay.ts](src/lib/checkout/solana-pay.ts)). It asks for the exact USDC amount, includes the same invoice memo, and adds a reference key derived from the invoice ID. While the QR code is open, the page polls `/api/invoice/detect`. That endpoint finds transactions carrying the reference key and runs the same verification on them.
 
 ## Built during the hackathon
@@ -114,15 +120,18 @@ npm run build
 ## Project layout
 
 ```
-src/app/                    pages (/, /invoice/new, /pay/[invoiceId], /receipt/[invoiceId], /report/[id]) and API routes
+src/app/                    pages (/, /convert, /invoice/new, /pay/[invoiceId], /receipt/[invoiceId], /report/[id]) and API routes
 src/app/api/wallet/audit    GET: run a wallet audit
 src/app/api/invoice         POST: create an invoice, GET: read one; /confirm: verify a payment by signature; /detect: find a Solana Pay payment
 src/app/api/swap            quote and build the exact-out payment transaction
 src/app/api/checkout        the payer's spendable holdings
+src/app/api/convert         quote and build the exact-in sale of a token into the owner's own USDC
 src/lib/coingecko           typed Coingecko client, endpoints and schemas
 src/lib/risk                spendability scorer
 src/lib/audit               audit pipeline, loss selection, AI and rule-based diagnosis
-src/lib/checkout            quote, safety check, token recommendation, transaction building, verification, receipts, Solana Pay
+src/lib/checkout            quote, safety check, Smart Pay ranking, transaction building, verification, receipts and their safety snapshots, Solana Pay
+src/lib/convert             Convert to Safe USDC: eligibility and the exact-in swap
+src/lib/tokenized-stock.ts  tokenized stock detection and US market hours
 src/lib/report              wallet safety grade and shareable report cards (Redis or local files)
 src/lib/jupiter             Jupiter Swap API client
 src/lib/invoice             invoice store (Redis or local files)

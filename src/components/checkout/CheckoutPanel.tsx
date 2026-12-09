@@ -3,8 +3,9 @@
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { VersionedTransaction } from "@solana/web3.js";
 import { motion, type Variants } from "motion/react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { SafetyBadge } from "@/components/audit/SafetyBadge";
+import { TokenizedStockNote } from "@/components/audit/TokenizedStock";
 import { Button } from "@/components/ui/Button";
 import { ArrowRight, ArrowUpRight, Check, Warning } from "@/components/ui/Icon";
 import { InkLink } from "@/components/ui/InkLink";
@@ -122,12 +123,19 @@ export function CheckoutPanel({
 
   const holdingsReady = holdings && holdings.key === holdingsKey ? holdings.result : null;
   const tokens = holdingsReady?.ok ? holdingsReady.data.tokens : [];
-  // Until the payer picks a token, the safest one that covers the invoice is preselected.
-  const recommendation = holdingsReady?.ok ? recommendPayToken(tokens, invoice.amountUsdc) : null;
+  // Smart Pay: until the payer picks a token, the best Safe one that covers the invoice is
+  // preselected. A High-slippage fallback is only suggested, never preselected.
+  const recommendation = useMemo(
+    () => (holdingsReady?.ok ? recommendPayToken(holdingsReady.data.tokens, invoice.amountUsdc) : null),
+    [holdingsReady, invoice.amountUsdc],
+  );
+  const autoMint = recommendation?.autoSelect ? recommendation.mint : null;
   const selectedToken: CheckoutToken | null =
-    (payer &&
-      (tokens.find((t) => t.mint === selectedMint) ?? tokens.find((t) => t.mint === recommendation?.mint))) ||
-    null;
+    (payer && (tokens.find((t) => t.mint === selectedMint) ?? tokens.find((t) => t.mint === autoMint))) || null;
+  const selectToken = (mint: string) => {
+    setSelectedMint(mint);
+    if (pay.phase === "error") setPay({ phase: "idle" });
+  };
 
   // ── Quote (refreshes every 30s while idle) ──
   const quoteKey =
@@ -317,15 +325,18 @@ export function CheckoutPanel({
                       recommendation={recommendation}
                       followed={selectedToken !== null && selectedToken.mint === recommendation?.mint}
                       hasTokens={tokens.length > 0}
+                      onUse={selectToken}
+                      disabled={busy}
                     />
                     <TokenPicker
                       tokens={tokens}
                       selectedMint={selectedToken?.mint ?? null}
-                      recommendedMint={recommendation?.mint ?? null}
-                      onSelect={(mint) => {
-                        setSelectedMint(mint);
-                        if (pay.phase === "error") setPay({ phase: "idle" });
-                      }}
+                      recommended={
+                        recommendation
+                          ? { mint: recommendation.mint, badge: recommendation.badge, status: recommendation.status }
+                          : null
+                      }
+                      onSelect={selectToken}
                       disabled={busy}
                     />
                   </>
@@ -439,33 +450,59 @@ function StepHead({ n, title, action }: { n: number; title: ReactNode; action?: 
   );
 }
 
-/** Why the preselected token was chosen, or why none could be. */
+/** Smart Pay: the best token to pay with and why, or why there is none. */
 function Recommendation({
   recommendation,
   followed,
   hasTokens,
+  onUse,
+  disabled,
 }: {
   recommendation: PayTokenRecommendation | null;
   followed: boolean;
   hasTokens: boolean;
+  onUse: (mint: string) => void;
+  disabled: boolean;
 }) {
   if (!hasTokens) return null;
   if (!recommendation) {
     return (
       <p className="mb-5 rounded-lg border border-rule bg-paper-deep px-4 py-3 text-small leading-relaxed text-ink-2">
-        None of your tokens both passes every safety check and covers this invoice, so nothing is preselected. You can
-        still pick one below; its live quote is checked before you pay.
+        None of your tokens passes the safety checks and covers this invoice, so nothing is preselected. You can still
+        pick one below; its live quote is checked before you pay.
       </p>
     );
   }
+  const safe = recommendation.status === "SAFE";
   return (
-    <div className="mb-5 flex items-start gap-3 rounded-lg border border-plate-safe/60 bg-plate-safe/10 px-4 py-3 text-small leading-relaxed">
-      <Check size={15} className="mt-[3px] shrink-0 text-safe" />
-      <p className="min-w-0 text-ink">
-        <span className="font-semibold">
-          {followed ? "Paying with" : "Recommended:"} {recommendation.symbol}.
-        </span>{" "}
-        <span className="text-ink-2">{recommendation.reason}</span>
+    <div
+      className={`mb-5 rounded-lg border px-4 py-3 text-small leading-relaxed ${
+        safe ? "border-plate-safe/60 bg-plate-safe/10" : "border-plate-caution/70 bg-plate-caution/10"
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-ink">
+          {safe ? <Check size={15} className="shrink-0 text-safe" /> : <Warning size={15} className="shrink-0 text-caution" />}
+          <span className="font-semibold">
+            {followed ? "Paying with" : safe ? "Best token to pay:" : "Closest option:"} {recommendation.symbol}
+          </span>
+          <span
+            className={`inline-flex h-5 items-center rounded-[4px] px-1.5 text-caption font-semibold whitespace-nowrap ${
+              safe ? "bg-plate-safe text-on-plate-safe" : "bg-plate-caution text-on-plate-caution"
+            }`}
+          >
+            {recommendation.badge}
+          </span>
+        </p>
+        {!followed ? (
+          <Button kind="quiet" size="sm" onClick={() => onUse(recommendation.mint)} disabled={disabled}>
+            {safe ? "Use best token" : `Use ${recommendation.symbol}`}
+          </Button>
+        ) : null}
+      </div>
+      <p className="mt-1.5 text-ink-2">{recommendation.reason}</p>
+      <p className="mt-1 text-label text-ink-3">
+        Ranked on pool depth and 24h price from CoinGecko; the live Jupiter quote below shows the real price impact.
       </p>
     </div>
   );
@@ -569,6 +606,8 @@ function QuotePanel({
                 </div>
               </dl>
             ) : null}
+
+            {token.isTokenizedStock ? <TokenizedStockNote symbols={[token.symbol]} context="pay" className="mt-4" /> : null}
 
             {q.safetyReasons.length > 0 ? (
               <ul className="mt-4 list-disc space-y-1 pl-5 text-label text-ink-2 marker:text-ink-3">

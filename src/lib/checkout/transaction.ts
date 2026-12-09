@@ -87,6 +87,10 @@ function describeSimulationFailure(err: unknown, logs: readonly string[]): strin
   if (/insufficient (funds|lamports)/i.test(text)) {
     return "Your wallet doesn't hold enough of this token (or SOL for fees) to cover the maximum spend.";
   }
+  // SPL Token error 17 (0x11): an issuer (e.g. Circle for USDC) froze one of the accounts.
+  if (/Account is frozen|custom program error: 0x11\b/i.test(text)) {
+    return "A token account in this transaction is frozen by its issuer, so it cannot send or receive this token. Nothing was sent.";
+  }
   // Jupiter v6 error 6001 (0x1771) is SlippageToleranceExceeded.
   if (/SlippageToleranceExceeded|custom program error: 0x1771|"Custom":6001/i.test(text)) {
     return "The price moved beyond your slippage tolerance. Refresh the quote and try again.";

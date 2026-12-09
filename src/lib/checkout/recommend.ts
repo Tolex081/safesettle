@@ -1,5 +1,7 @@
+import { formatPct, formatUsdShort } from "@/lib/format";
+import { RISK_THRESHOLDS } from "@/lib/risk/scorer";
+import { usMarketSession, type UsMarketSession } from "@/lib/tokenized-stock";
 import type { CheckoutToken } from "@/types/checkout";
-import { BASE_ASSET_MINTS } from "./tokens";
 
 /**
  * Headroom a swap needs over the invoice amount: slippage up to 2%, price impact and
@@ -7,20 +9,29 @@ import { BASE_ASSET_MINTS } from "./tokens";
  */
 const SWAP_HEADROOM = 1.05;
 
+/** A 24h rise at or above this marks a "steep winner" the payer may prefer to keep. */
+export const STEEP_WINNER_PCT = 15;
+
 export interface PayTokenRecommendation {
   mint: string;
   symbol: string;
-  /** One sentence the payer reads: why this token was picked. */
+  /** Short badge: why this token, then its safety tier, e.g. "Lowest slippage · Safe". */
+  badge: string;
+  /** One or two sentences the payer reads. */
   reason: string;
+  /** SAFE picks are preselected; a HIGH_SLIPPAGE fallback only ever is by the payer's click. */
+  status: "SAFE" | "HIGH_SLIPPAGE";
+  autoSelect: boolean;
+  /** Rough price impact from pool depth, in percent; 0 for USDC, null without pool data. */
+  estImpactPct: number | null;
 }
 
-type Tier = 0 | 1 | 2;
-
-/** 0: USDC (no swap), 1: base asset with the deepest markets, 2: other token that passed the checks. */
-function tierOf(t: CheckoutToken): Tier | null {
-  if (t.isUsdc) return 0;
-  if (t.safetyStatus !== "SAFE") return null;
-  return BASE_ASSET_MINTS.has(t.mint) ? 1 : 2;
+interface Candidate {
+  token: CheckoutToken;
+  estImpactPct: number | null;
+  clean: boolean;
+  steepWinner: boolean;
+  offHoursStock: boolean;
 }
 
 function covers(t: CheckoutToken, amountUsdc: number): boolean {
@@ -28,39 +39,117 @@ function covers(t: CheckoutToken, amountUsdc: number): boolean {
   return t.valueUsd !== null && t.valueUsd >= amountUsdc * SWAP_HEADROOM;
 }
 
-function reasonFor(t: CheckoutToken, tier: Tier): string {
-  if (tier === 0) return "You hold enough USDC, so no swap is needed: no slippage and the lowest fee.";
-  if (tier === 1) {
-    return `${t.symbol} has the deepest markets on Solana, passes every safety check and covers this invoice with room to spare.`;
-  }
-  return `${t.symbol} passes every safety check on CoinGecko data and covers this invoice with room to spare.`;
+/**
+ * Price impact estimated from the deepest pool alone: selling X dollars into a pool of R
+ * (both sides) moves its price by about 2X / R. Jupiter usually splits across pools and
+ * does better, so this over-estimates; the live quote shows the real figure.
+ */
+function estimateImpactPct(t: CheckoutToken, amountUsdc: number): number | null {
+  if (t.isUsdc) return 0;
+  if (t.poolReserveUsd === null || t.poolReserveUsd <= 0) return null;
+  return Math.min(100, ((2 * amountUsdc) / t.poolReserveUsd) * 100);
+}
+
+function candidate(t: CheckoutToken, amountUsdc: number, session: UsMarketSession): Candidate {
+  const estImpactPct = estimateImpactPct(t, amountUsdc);
+  return {
+    token: t,
+    estImpactPct,
+    clean: estImpactPct !== null && estImpactPct <= RISK_THRESHOLDS.maxPriceImpactPctSafe,
+    steepWinner: t.priceChange24h !== null && t.priceChange24h >= STEEP_WINNER_PCT,
+    offHoursStock: t.isTokenizedStock && session === "closed",
+  };
 }
 
 /**
- * The token a careful payer would spend: USDC first, then a deep-market base asset, then
- * any other token that passed the safety checks, as long as its balance covers the
- * invoice. Within a tier the largest position wins, since a smaller share of it is
- * sold. Tokens with slippage or liquidity warnings, or no market data, are never
- * recommended: the payer can still pick them by hand. Returns null when nothing qualifies.
+ * Lower sorts first: USDC (no swap), then a clean swap (estimated impact within the Safe
+ * limit), then fewer reasons to hold back (a steep 24h winner; a tokenized stock while US
+ * markets are closed and its pools are thinner), then the lowest estimated impact, then the
+ * largest position.
+ */
+function compare(a: Candidate, b: Candidate): number {
+  const usdc = Number(b.token.isUsdc) - Number(a.token.isUsdc);
+  if (usdc) return usdc;
+  const clean = Number(b.clean) - Number(a.clean);
+  if (clean) return clean;
+  const penalties = (c: Candidate) => Number(c.steepWinner) + Number(c.offHoursStock);
+  const held = penalties(a) - penalties(b);
+  if (held) return held;
+  const impact = (a.estImpactPct ?? Infinity) - (b.estImpactPct ?? Infinity);
+  if (impact) return impact;
+  return (b.token.valueUsd ?? 0) - (a.token.valueUsd ?? 0);
+}
+
+const TIER = { SAFE: "Safe", HIGH_SLIPPAGE: "High slippage" } as const;
+
+function describe(best: Candidate, pool: readonly Candidate[], status: "SAFE" | "HIGH_SLIPPAGE"): Pick<PayTokenRecommendation, "badge" | "reason"> {
+  const t = best.token;
+  if (t.isUsdc) {
+    return {
+      badge: `No swap · ${TIER[status]}`,
+      reason: "You hold enough USDC, so it is sent as is: no slippage, no price impact and the lowest fee.",
+    };
+  }
+
+  const lowest = pool.every((c) => c === best || (c.estImpactPct ?? Infinity) >= (best.estImpactPct ?? Infinity));
+  const deepest = pool.every((c) => c === best || (c.token.poolReserveUsd ?? 0) <= (t.poolReserveUsd ?? 0));
+  const why =
+    status === "HIGH_SLIPPAGE" || best.steepWinner
+      ? "Best available"
+      : lowest
+        ? "Lowest slippage"
+        : deepest
+          ? "Deepest liquidity"
+          : "Steady price";
+
+  const depth =
+    t.poolReserveUsd !== null
+      ? `Its deepest pool holds ${formatUsdShort(t.poolReserveUsd)}, so this payment should move the price by ${
+          (best.estImpactPct ?? 0) < 0.01 ? "less than 0.01%" : `about ${formatPct(best.estImpactPct ?? 0, 2).replace("+", "")} or less`
+        }.`
+      : "";
+  const kept = pool
+    .filter((c) => c !== best && c.steepWinner && compare(best, c) < 0)
+    .map((c) => `${c.token.symbol} (${formatPct(c.token.priceChange24h, 0)} today)`);
+  const keptNote = kept.length > 0 ? ` It leaves ${kept.join(" and ")} unsold.` : "";
+  const lead =
+    status === "SAFE"
+      ? `${t.symbol} passes every CoinGecko safety check and covers this invoice.`
+      : `Nothing you hold is rated Safe and covers this invoice. ${t.symbol} is the cleanest option left; you confirm its slippage before paying.`;
+
+  return { badge: `${why} · ${TIER[status]}`, reason: `${lead} ${depth}${keptNote}`.trim() };
+}
+
+/**
+ * Smart Pay: the token a careful payer would spend. Only tokens whose balance covers the
+ * invoice count. Safe tokens (and USDC) are ranked and the best is preselected; when none
+ * qualifies, the best High-slippage token is suggested but never preselected. Risky,
+ * illiquid and unscored tokens are never recommended. Returns null when nothing qualifies.
  */
 export function recommendPayToken(
   tokens: readonly CheckoutToken[],
   amountUsdc: string,
+  now: Date = new Date(),
 ): PayTokenRecommendation | null {
   const amount = Number(amountUsdc);
   if (!Number.isFinite(amount) || amount <= 0) return null;
+  const session = usMarketSession(now);
 
-  let best: { token: CheckoutToken; tier: Tier } | null = null;
-  for (const token of tokens) {
-    const tier = tierOf(token);
-    if (tier === null || !covers(token, amount)) continue;
-    if (
-      !best ||
-      tier < best.tier ||
-      (tier === best.tier && (token.valueUsd ?? token.balanceUi) > (best.token.valueUsd ?? best.token.balanceUi))
-    ) {
-      best = { token, tier };
-    }
+  for (const status of ["SAFE", "HIGH_SLIPPAGE"] as const) {
+    const pool = tokens
+      .filter((t) => (t.isUsdc || t.safetyStatus === status) && covers(t, amount))
+      .map((t) => candidate(t, amount, session))
+      .sort(compare);
+    const best = pool[0];
+    if (!best) continue;
+    return {
+      mint: best.token.mint,
+      symbol: best.token.symbol,
+      status,
+      autoSelect: status === "SAFE",
+      estImpactPct: best.estImpactPct,
+      ...describe(best, pool, status),
+    };
   }
-  return best ? { mint: best.token.mint, symbol: best.token.symbol, reason: reasonFor(best.token, best.tier) } : null;
+  return null;
 }

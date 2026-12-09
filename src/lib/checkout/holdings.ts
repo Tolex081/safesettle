@@ -9,6 +9,7 @@ import { baseUnitsToUiNumber } from "@/lib/solana/amounts";
 import { deriveAta } from "@/lib/solana/ata";
 import { getConnection } from "@/lib/solana/connection";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@/lib/solana/constants";
+import { isTokenizedStock } from "@/lib/tokenized-stock";
 import type { CheckoutHoldingsResult, CheckoutToken } from "@/types/checkout";
 import type { TokenProgram } from "@/types/wallet";
 import { BASE_ASSET_MINTS, isUsdcMint, knownTokenLabel, SOL_FEE_RESERVE_LAMPORTS, WSOL_ADDRESS } from "./tokens";
@@ -70,6 +71,11 @@ function toCheckoutToken(pos: RawPosition, market: TokenMarketData | undefined, 
   const priceUsd = attrs?.price_usd ?? null;
   const usdc = isUsdcMint(pos.mint);
 
+  const poolReserveUsd = market?.topPool?.attributes.reserve_in_usd ?? attrs?.total_reserve_in_usd ?? null;
+  const priceChange24h = market?.topPool?.attributes.price_change_percentage?.h24 ?? null;
+  const tokenizedStock =
+    !usdc && isTokenizedStock({ name: attrs?.name, symbol: attrs?.symbol, tokenProgram: pos.program });
+
   let safetyStatus: CheckoutToken["safetyStatus"] = null;
   let safetyReasons: string[] = [];
   if (usdc || BASE_ASSET_MINTS.has(pos.mint)) {
@@ -78,10 +84,10 @@ function toCheckoutToken(pos: RawPosition, market: TokenMarketData | undefined, 
     // Holder concentration and price impact are checked on the live quote.
     const assessment = assessTokenSafety({
       priceUsd,
-      poolReserveUsd: market.topPool?.attributes.reserve_in_usd ?? attrs?.total_reserve_in_usd ?? null,
+      poolReserveUsd,
       top10HolderPct: null,
       expectHolderData: false,
-      isTokenizedStock: false,
+      isTokenizedStock: tokenizedStock,
       onBondingCurve: attrs?.launchpad_details?.completed === false,
     });
     safetyStatus = assessment.status;
@@ -102,6 +108,9 @@ function toCheckoutToken(pos: RawPosition, market: TokenMarketData | undefined, 
     balanceUi,
     priceUsd: priceUsd !== null && priceUsd >= 0 ? priceUsd : null,
     valueUsd: priceUsd !== null && priceUsd >= 0 ? balanceUi * priceUsd : usdc ? balanceUi : null,
+    poolReserveUsd: poolReserveUsd !== null && poolReserveUsd >= 0 ? poolReserveUsd : null,
+    priceChange24h: priceChange24h !== null && Number.isFinite(priceChange24h) ? priceChange24h : null,
+    isTokenizedStock: tokenizedStock,
     safetyStatus,
     safetyReasons,
   };
@@ -112,7 +121,7 @@ function toCheckoutToken(pos: RawPosition, market: TokenMarketData | undefined, 
  * read live from Solana RPC. CoinGecko market data (names, logos, prices, liquidity)
  * is best-effort and only adds detail.
  */
-export async function getCheckoutHoldings(wallet: string): Promise<CheckoutHoldingsResult> {
+export async function getCheckoutHoldings(wallet: string, priorityMint?: string): Promise<CheckoutHoldingsResult> {
   const owner = new PublicKey(wallet);
   const warnings: string[] = [];
   const { lamports, positions } = await readPositions(owner);
@@ -120,9 +129,8 @@ export async function getCheckoutHoldings(wallet: string): Promise<CheckoutHoldi
   const spendableLamports = lamports > SOL_FEE_RESERVE_LAMPORTS ? lamports - SOL_FEE_RESERVE_LAMPORTS : 0n;
   // Values are unknown until market data arrives, so keep USDC/USDT/base assets in the
   // lookup set first; spam-heavy wallets would otherwise crowd them out.
-  const prioritized = [...positions].sort(
-    (a, b) => Number(knownTokenLabel(b.mint) !== null) - Number(knownTokenLabel(a.mint) !== null),
-  );
+  const rank = (mint: string) => (mint === priorityMint ? 2 : knownTokenLabel(mint) !== null ? 1 : 0);
+  const prioritized = [...positions].sort((a, b) => rank(b.mint) - rank(a.mint));
   const listed = prioritized.slice(0, MAX_MARKET_LOOKUPS);
 
   let market = new Map<string, TokenMarketData>();
@@ -151,5 +159,9 @@ export async function getCheckoutHoldings(wallet: string): Promise<CheckoutHoldi
   });
   const total = positions.length + (spendableLamports > 0n ? 1 : 0);
   if (total > MAX_TOKENS) warnings.push(`Showing ${MAX_TOKENS} of ${total} tokens.`);
-  return { wallet, tokens: tokens.slice(0, MAX_TOKENS), warnings };
+  // The requested mint always survives the cap.
+  const shown = tokens.slice(0, MAX_TOKENS);
+  const wanted = priorityMint ? tokens.find((t) => t.mint === priorityMint) : undefined;
+  if (wanted && !shown.includes(wanted)) shown.push(wanted);
+  return { wallet, tokens: shown, warnings };
 }

@@ -3,6 +3,7 @@ import { shortenAddress } from "@/lib/solana/address";
 import type { TokenHolding } from "@/types/wallet";
 import { CHANNELS } from "./channels";
 import { ChannelShape } from "./SafetyBadge";
+import { TokenizedStockBadge } from "./TokenizedStock";
 import { TokenLogo } from "./TokenLogo";
 
 /** Each lane shows its largest holdings; the full list lives in the Holdings table. */
@@ -19,7 +20,7 @@ function LaneRow({ h }: { h: TokenHolding }) {
           <p className="flex items-center gap-2 text-ui font-semibold text-ink">
             <span className="truncate">{h.symbol}</span>
             {h.isTokenizedStock ? (
-              <span className="text-tag font-bold tracking-[0.06em] text-ink-3 uppercase">Stock</span>
+              <TokenizedStockBadge />
             ) : null}
           </p>
           <p className="figures truncate text-caption text-ink-3">
@@ -102,8 +103,8 @@ export function ChannelLanes({ state }: { state: LaneState }) {
                 rows.length > 0 ? (
                   <>
                     <ul>
-                      {rows.slice(0, LANE_ROWS).map((h) => (
-                        <LaneRow key={h.mint} h={h} />
+                      {rows.slice(0, LANE_ROWS).map((h, i) => (
+                        <LaneRow key={`${h.mint}:${i}`} h={h} />
                       ))}
                     </ul>
                     {rows.length > LANE_ROWS ? (

@@ -7,9 +7,25 @@ import { BASE_ASSET_MINTS } from "./tokens";
 
 export type CheckoutSafetySource = "market-data" | "base-asset" | "quote-only";
 
+/** The CoinGecko figures a score rested on, kept for the payment receipt. Null when unknown. */
+export interface MarketFacts {
+  priceUsd: number | null;
+  poolReserveUsd: number | null;
+  top10HolderPct: number | null;
+  isTokenizedStock: boolean;
+}
+
+export const NO_MARKET_FACTS: MarketFacts = {
+  priceUsd: null,
+  poolReserveUsd: null,
+  top10HolderPct: null,
+  isTokenizedStock: false,
+};
+
 export interface CheckoutSafety extends RiskAssessment {
   /** What the score is based on — shown to the payer so "SAFE" is never overstated. */
   source: CheckoutSafetySource;
+  facts: MarketFacts;
 }
 
 /** Applies only the price-impact rules of the scorer. */
@@ -34,7 +50,7 @@ function impactAssessment(priceImpactPct: number): RiskAssessment {
  */
 export async function assessCheckoutToken(mint: string, priceImpactPct: number): Promise<CheckoutSafety> {
   if (BASE_ASSET_MINTS.has(mint)) {
-    return { ...impactAssessment(priceImpactPct), source: "base-asset" };
+    return { ...impactAssessment(priceImpactPct), source: "base-asset", facts: NO_MARKET_FACTS };
   }
 
   const [marketResult, infoResult] = await Promise.allSettled([getTokensMarketData([mint]), getTokenInfo(mint)]);
@@ -43,17 +59,20 @@ export async function assessCheckoutToken(mint: string, priceImpactPct: number):
   if (market) {
     const attrs = market.token.attributes;
     const info = infoResult.status === "fulfilled" ? infoResult.value : undefined;
-    const assessment = assessTokenSafety({
+    const facts: MarketFacts = {
       priceUsd: attrs.price_usd,
       poolReserveUsd: market.topPool?.attributes.reserve_in_usd ?? attrs.total_reserve_in_usd,
       top10HolderPct: top10HolderPctOf(info),
-      isTokenizedStock: isTokenizedStockToken(attrs.name, info),
+      isTokenizedStock: isTokenizedStockToken(attrs.name, info, attrs.symbol),
+    };
+    const assessment = assessTokenSafety({
+      ...facts,
       isHoneypot: info?.is_honeypot === true,
       onBondingCurve: (attrs.launchpad_details?.completed ?? info?.launchpad_details?.completed) === false,
       priceImpactPct,
     });
     // Missing holder data (lookup failed or no distribution) is disclosed by the scorer.
-    return { ...assessment, source: "market-data" };
+    return { ...assessment, source: "market-data", facts };
   }
 
   if (marketResult.status === "rejected" && !(marketResult.reason instanceof MissingEnvError)) {
@@ -69,5 +88,6 @@ export async function assessCheckoutToken(mint: string, priceImpactPct: number):
     status: impact.status === "SAFE" ? "HIGH_SLIPPAGE" : impact.status,
     reasons: [...impact.reasons, unknown],
     source: "quote-only",
+    facts: NO_MARKET_FACTS,
   };
 }
