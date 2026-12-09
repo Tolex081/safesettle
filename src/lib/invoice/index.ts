@@ -12,7 +12,7 @@ const globalForStore = globalThis as typeof globalThis & { __safesettleInvoiceSt
 
 function createStore(): InvoiceStore {
   const redis = redisConfigFromEnv();
-  if (redis) return new RedisInvoiceStore(redis.url, redis.token);
+  if (redis) return new RedisInvoiceStore(redis);
   // Vercel's project directory is read-only; /tmp is writable but per-instance and
   // ephemeral, so invoices there can vanish. Configure Redis for real deployments.
   const root = process.env.VERCEL ? tmpdir() : process.cwd();
