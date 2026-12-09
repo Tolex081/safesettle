@@ -1,6 +1,7 @@
 import { channelOf } from "@/components/audit/channels";
 import { ChannelShape } from "@/components/audit/SafetyBadge";
 import { TokenLogo } from "@/components/audit/TokenLogo";
+import { CoingeckoCredit } from "@/components/ui/CoingeckoCredit";
 import { formatTokenAmount, formatUsd } from "@/lib/format";
 import type { CheckoutToken } from "@/types/checkout";
 
@@ -118,6 +119,9 @@ export function TokenPicker({
           </div>
         );
       })}
+      <p className="text-label text-ink-3">
+        USD values and safety checks: <CoingeckoCredit />
+      </p>
     </fieldset>
   );
 }

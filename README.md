@@ -9,7 +9,7 @@ SafeSettle does two things:
 
 **Live app:** https://safesettle-chi.vercel.app (Solana mainnet)
 
-Built for **Long Tail: a CoinGecko API Hackathon on Solana**, Consumer Apps track.
+Built for **Long Tail: a Coingecko API Hackathon on Solana**, Consumer Apps track.
 
 | Wallet audit | Create an invoice | Pay an invoice |
 | --- | --- | --- |
@@ -29,9 +29,9 @@ On the live app, or locally after the setup below:
 
 ---
 
-## How CoinGecko API is used
+## How Coingecko API is used
 
-CoinGecko is the data source for every price, PnL, liquidity and risk figure in the app. All calls go through a typed server-side client ([src/lib/coingecko](src/lib/coingecko)), and every response is checked with a schema.
+Coingecko is the data source for every price, PnL, liquidity and risk figure in the app. All calls go through a typed server-side client ([src/lib/coingecko](src/lib/coingecko)), and every response is checked with a schema.
 
 | Endpoint | Used for |
 | --- | --- |
@@ -49,7 +49,7 @@ The risk scorer ([src/lib/risk/scorer.ts](src/lib/risk/scorer.ts)) turns this da
 
 At checkout the same scorer runs on the token the payer picks, so SafeSettle refuses or warns before a risky swap.
 
-Data is credited to CoinGecko and GeckoTerminal in the report footer.
+Following the [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide), a linked "Powered by Coingecko API" credit sits directly below the audit report and below the checkout's token list, the two places where its data is shown.
 
 ## How Solana is used
 
@@ -86,7 +86,7 @@ All of them are listed in [.env.example](.env.example). It contains no real keys
 
 | Variable | Needed? | What it does |
 | --- | --- | --- |
-| `COINGECKO_API_KEY` | **Required** | CoinGecko API key. The on-chain wallet endpoints need an Analyst plan or above. |
+| `COINGECKO_API_KEY` | **Required** | Coingecko API key. The on-chain wallet endpoints need an Analyst plan or above. |
 | `COINGECKO_API_PLAN` | Required | `pro` (pro-api.coingecko.com) or `demo` |
 | `NEXT_PUBLIC_SOLANA_RPC_URL` | Recommended | A dedicated RPC (Helius, Triton, QuickNode). Without it the app falls back to the heavily rate-limited public endpoint. |
 | `NEXT_PUBLIC_SOLANA_NETWORK` | Optional | `mainnet-beta` (default) or `devnet`. Payments work on mainnet only. |
@@ -111,7 +111,7 @@ src/app/api/wallet/audit    GET: run a wallet audit
 src/app/api/invoice         POST: create an invoice, GET: read one; /confirm: verify a payment by signature
 src/app/api/swap            quote and build the exact-out payment transaction
 src/app/api/checkout        the payer's spendable holdings
-src/lib/coingecko           typed CoinGecko client, endpoints and schemas
+src/lib/coingecko           typed Coingecko client, endpoints and schemas
 src/lib/risk                spendability scorer
 src/lib/audit               audit pipeline, loss selection, AI and rule-based diagnosis
 src/lib/checkout            quote, safety check, transaction building, on-chain verification
@@ -121,6 +121,6 @@ src/lib/invoice             invoice store (Redis or local files)
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zod, Solana web3.js and Wallet Adapter, Jupiter Swap API, CoinGecko API, Google Gemini (optional) and Redis. It is deployed on Vercel.
+Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zod, Solana web3.js and Wallet Adapter, Jupiter Swap API, Coingecko API, Google Gemini (optional) and Redis. It is deployed on Vercel.
 
 *Not financial advice.*

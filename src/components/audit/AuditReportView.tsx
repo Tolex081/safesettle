@@ -1,3 +1,4 @@
+import { CoingeckoCredit } from "@/components/ui/CoingeckoCredit";
 import { Warning } from "@/components/ui/Icon";
 import { formatPct, formatTokenAmount, formatUsd, formatUsdPrice, formatUsdShort } from "@/lib/format";
 import { shortenAddress } from "@/lib/solana/address";
@@ -253,7 +254,7 @@ export function ReportDetail({ report }: { report: WalletAuditReport }) {
       </section>
 
       <p className="text-label text-ink-3">
-        Data from CoinGecko &amp; GeckoTerminal · {new Date(report.timestamp).toLocaleString()} · Not financial advice.
+<CoingeckoCredit /> · {new Date(report.timestamp).toLocaleString()} · Not financial advice.
       </p>
     </div>
   );
