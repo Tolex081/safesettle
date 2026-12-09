@@ -1,5 +1,11 @@
 import { jsonError, jsonOk, parseJsonBody, parseSearchParams } from "@/lib/api/response";
-import { getInvoiceStore, InvoiceConflictError, newInvoiceId } from "@/lib/invoice";
+import {
+  getInvoiceStore,
+  InvoiceConflictError,
+  InvoiceStoreNotConfiguredError,
+  newInvoiceId,
+  type InvoiceStore,
+} from "@/lib/invoice";
 import { isOnCurveAddress } from "@/lib/solana/address";
 import { deriveUsdcAta } from "@/lib/solana/ata";
 import {
@@ -23,7 +29,12 @@ export async function POST(request: Request) {
     ]);
   }
 
-  const store = getInvoiceStore();
+  let store: InvoiceStore;
+  try {
+    store = getInvoiceStore();
+  } catch (error) {
+    return storeFailure(error, "create");
+  }
   // A collision on 96 random bits is practically impossible; one retry covers it anyway.
   for (let attempt = 0; attempt < 2; attempt++) {
     const invoice: PaymentInvoice = PaymentInvoiceSchema.parse({
@@ -42,8 +53,7 @@ export async function POST(request: Request) {
       return jsonOk(invoice, { status: 201 });
     } catch (error) {
       if (error instanceof InvoiceConflictError) continue;
-      console.error("[invoice] create failed", error);
-      return jsonError("INTERNAL_ERROR", "Could not save the invoice.");
+      return storeFailure(error, "create");
     }
   }
   return jsonError("INTERNAL_ERROR", "Could not allocate an invoice id.");
@@ -59,7 +69,16 @@ export async function GET(request: Request) {
     if (!invoice) return jsonError("NOT_FOUND", "Invoice not found.");
     return jsonOk(invoice, { headers: { "cache-control": "no-store" } });
   } catch (error) {
-    console.error("[invoice] read failed", error);
-    return jsonError("INTERNAL_ERROR", "Could not read the invoice.");
+    return storeFailure(error, "read");
   }
+}
+
+/** Store errors: a missing configuration is named; anything else stays generic. */
+function storeFailure(error: unknown, action: "create" | "read") {
+  if (error instanceof InvoiceStoreNotConfiguredError) {
+    console.error(`[invoice] ${error.message}`);
+    return jsonError("MISCONFIGURED", "Invoices are unavailable: this deployment has no invoice storage configured.");
+  }
+  console.error(`[invoice] ${action} failed`, error);
+  return jsonError("INTERNAL_ERROR", action === "create" ? "Could not save the invoice." : "Could not read the invoice.");
 }

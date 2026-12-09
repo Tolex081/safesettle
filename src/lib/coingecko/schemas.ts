@@ -10,22 +10,28 @@ import { z } from "zod";
 
 /**
  * CoinGecko encodes most numerics as strings ("1234.56") and uses null for unknown.
- * Parses to a finite number or null; never silently turns garbage into 0.
+ * Parses to a finite number, or null when the field is missing, empty or not a finite
+ * number ("NaN", "Infinity"). Never turns garbage into 0, and one bad value on one
+ * long-tail token never fails a whole wallet: unknown stays unknown (null) and the
+ * risk scorer treats it conservatively.
  */
 export const numericStringSchema = z
-  .union([z.string(), z.number(), z.null()])
-  .transform((v, ctx) => {
-    if (v === null || v === "") return null;
+  .union([z.string(), z.number()])
+  .nullish()
+  .transform((v) => {
+    if (v === null || v === undefined || v === "") return null;
     const n = typeof v === "number" ? v : Number(v);
-    if (!Number.isFinite(n)) {
-      ctx.addIssue({ code: "custom", message: `Not a finite number: ${String(v)}` });
-      return z.NEVER;
-    }
-    return n;
+    return Number.isFinite(n) ? n : null;
   });
 
-/** Like `numericStringSchema` but the value must be present. */
-export const requiredNumericStringSchema = numericStringSchema.pipe(z.number());
+/** Optional non-negative integer (counts, decimals): null when missing or malformed. */
+const optionalIntSchema = z
+  .union([z.number(), z.string()])
+  .nullish()
+  .transform((v) => {
+    const n = typeof v === "string" ? Number(v) : v;
+    return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : null;
+  });
 
 /**
  * Token name or symbol. CoinGecko returns null for tokens it has no metadata for
@@ -59,11 +65,13 @@ export const walletBalanceItemSchema = z.looseObject({
   network: z.string(),
   /** Token mint. Kept as a plain string here; validated when mapped to a holding. */
   address: z.string(),
-  token_type: z.string(), // "native" | "spl" | "erc20"
+  /** "native" | "spl" | "erc20"; null/absent is treated as a regular token. */
+  token_type: z.string().nullish(),
   name: tokenLabelSchema,
   symbol: tokenLabelSchema,
-  decimals: z.number().int().nonnegative(),
-  coingecko_coin_id: z.string().nullable(),
+  /** Null when CoinGecko has no metadata; such a position is skipped, not guessed. */
+  decimals: optionalIntSchema,
+  coingecko_coin_id: z.string().nullish(),
   balance_raw: z.string(),
   balance: numericStringSchema,
   price_usd: numericStringSchema,
@@ -80,7 +88,7 @@ export const walletBalancesResponseSchema = z.object({
     attributes: z.looseObject({
       wallet_address: z.string(),
       total_value_usd: numericStringSchema,
-      total_holdings: z.number().int().nonnegative(),
+      total_holdings: optionalIntSchema,
       balances: z.array(walletBalanceItemSchema),
     }),
   }),
@@ -94,13 +102,14 @@ export const walletPnlTokenStatSchema = z.looseObject({
   address: z.string(),
   name: tokenLabelSchema,
   symbol: tokenLabelSchema,
-  decimals: z.number().int().nonnegative(),
-  realized_pnl_usd: requiredNumericStringSchema,
+  decimals: optionalIntSchema,
+  /** Null when CoinGecko could not compute it; such a token is left out of loss analysis. */
+  realized_pnl_usd: numericStringSchema,
   unrealized_pnl_usd: numericStringSchema,
   average_buy_price_usd: numericStringSchema,
   average_sell_price_usd: numericStringSchema,
-  total_buy_count: z.number().int().nonnegative(),
-  total_sell_count: z.number().int().nonnegative(),
+  total_buy_count: optionalIntSchema,
+  total_sell_count: optionalIntSchema,
   total_buy_usd: numericStringSchema,
   total_sell_usd: numericStringSchema,
 });
@@ -114,7 +123,7 @@ export const walletPnlResponseSchema = z.object({
       wallet_address: z.string(),
       total_realized_pnl_usd: numericStringSchema,
       total_unrealized_pnl_usd: numericStringSchema,
-      total_tokens: z.number().int().nonnegative(),
+      total_tokens: optionalIntSchema,
       token_stats: z.array(walletPnlTokenStatSchema),
     }),
   }),
@@ -145,9 +154,9 @@ export const multiTokenItemSchema = z.looseObject({
     address: z.string(),
     name: tokenLabelSchema,
     symbol: tokenLabelSchema,
-    decimals: z.number().int().nonnegative(),
-    image_url: z.string().nullable(),
-    coingecko_coin_id: z.string().nullable(),
+    decimals: optionalIntSchema,
+    image_url: z.string().nullish(),
+    coingecko_coin_id: z.string().nullish(),
     price_usd: numericStringSchema,
     fdv_usd: numericStringSchema,
     total_reserve_in_usd: numericStringSchema,
@@ -164,7 +173,7 @@ export const multiTokenItemSchema = z.looseObject({
   }),
   relationships: z
     .looseObject({
-      top_pools: z.object({ data: z.array(jsonApiRelationshipRefSchema) }).optional(),
+      top_pools: z.looseObject({ data: z.array(jsonApiRelationshipRefSchema).nullish() }).nullish(),
     })
     .optional(),
 });
@@ -191,11 +200,11 @@ export const tokenInfoResponseSchema = z.object({
       coingecko_coin_id: z.string().nullable().optional(),
       gt_score: z.number().nullable().optional(),
       gt_verified: z.boolean().optional(),
-      categories: z.array(z.string()).optional(),
-      gt_category_ids: z.array(z.string()).optional(),
+      categories: z.array(z.string()).nullish(),
+      gt_category_ids: z.array(z.string()).nullish(),
       holders: z
         .looseObject({
-          count: z.number().int().nullable().optional(),
+          count: optionalIntSchema,
           /** Solana keys: top_10, 11_20, 21_40, rest. Values are strings. */
           distribution_percentage: z.record(z.string(), numericStringSchema).nullable().optional(),
         })
@@ -228,5 +237,13 @@ export const newsArticleSchema = z.looseObject({
 });
 export type NewsArticle = z.infer<typeof newsArticleSchema>;
 
-/** /news returns a bare array, not a JSON:API envelope. */
-export const newsResponseSchema = z.array(newsArticleSchema);
+/**
+ * /news returns a bare array, not a JSON:API envelope. Articles are validated one by
+ * one: a malformed article is dropped instead of failing every headline for the coin.
+ */
+export const newsResponseSchema = z.array(z.unknown()).transform((items) =>
+  items.flatMap((item) => {
+    const parsed = newsArticleSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  }),
+);

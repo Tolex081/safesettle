@@ -45,13 +45,28 @@ export interface RiskInputs {
   isHoneypot?: boolean;
   /** Still trading on a launchpad bonding curve (not yet graduated to a DEX pool). */
   onBondingCurve?: boolean;
+  /**
+   * Set false where holder data is deliberately not fetched (the checkout picker, which
+   * re-scores on the live quote). Otherwise an unknown top-10 share adds a caveat.
+   */
+  expectHolderData?: boolean;
 }
 
 export interface RiskAssessment {
   status: SafetyStatus;
-  /** Human-readable reasons, most severe first. Empty for clean SAFE tokens. */
+  /**
+   * Human-readable reasons, most severe first, then caveats about data that could not be
+   * checked. Empty only when every check ran and passed.
+   */
   reasons: string[];
 }
+
+/** Caveat shown when holder concentration could not be checked. */
+export const HOLDER_DATA_UNKNOWN_REASON = "Holder concentration unknown; not part of this rating.";
+
+/** NaN, ±Infinity and undefined all mean "unknown"; never let them pass a comparison as safe. */
+const known = (n: number | null | undefined): number | null =>
+  typeof n === "number" && Number.isFinite(n) ? n : null;
 
 export interface SafetyScorer {
   assess(inputs: RiskInputs): RiskAssessment;
@@ -66,12 +81,14 @@ export function assessTokenSafety(
 ): RiskAssessment {
   const risky: string[] = [];
   const caution: string[] = [];
+  const caveats: string[] = [];
 
   if (inputs.isHoneypot) {
     risky.push("Flagged as a possible honeypot — selling may be blocked.");
   }
 
-  if (inputs.priceUsd === null) {
+  const price = known(inputs.priceUsd);
+  if (price === null || price <= 0) {
     risky.push("No reliable USD price found for this token.");
   }
 
@@ -79,7 +96,7 @@ export function assessTokenSafety(
     caution.push("Still on a launchpad bonding curve; liquidity is set by the curve, not a DEX pool.");
   }
 
-  const reserve = inputs.poolReserveUsd;
+  const reserve = known(inputs.poolReserveUsd);
   if (reserve === null) {
     risky.push("No liquidity pool data — cannot confirm the token is sellable.");
   } else if (reserve < thresholds.minPoolReserveUsdSpendable) {
@@ -90,27 +107,33 @@ export function assessTokenSafety(
 
   // Tokenized stocks are minted to custodians and pools, so raw top-10 concentration
   // reflects issuance mechanics rather than rug risk; skip that rule for them.
-  const top10 = inputs.top10HolderPct;
-  if (!inputs.isTokenizedStock && top10 !== null) {
-    if (top10 > thresholds.maxTop10HolderPctSpendable) {
+  const top10 = known(inputs.top10HolderPct);
+  if (!inputs.isTokenizedStock) {
+    if (top10 === null) {
+      // Unknown is disclosed, not silently passed: the rating rests on liquidity alone.
+      if (inputs.expectHolderData !== false) caveats.push(HOLDER_DATA_UNKNOWN_REASON);
+    } else if (top10 > thresholds.maxTop10HolderPctSpendable) {
       risky.push(`Top 10 holders control ${top10.toFixed(1)}% of supply.`);
     } else if (top10 > thresholds.maxTop10HolderPctSafe) {
       caution.push(`Top 10 holders control ${top10.toFixed(1)}% of supply.`);
     }
   }
 
-  const impact = inputs.priceImpactPct;
-  if (impact !== undefined && impact !== null) {
-    if (impact > thresholds.maxPriceImpactPctSpendable) {
+  if (inputs.priceImpactPct !== undefined) {
+    const impact = known(inputs.priceImpactPct);
+    if (impact === null) {
+      // A quote was supplied but its impact is unreadable: never treat that as clean.
+      caution.push("Swap price impact could not be read from the quote.");
+    } else if (impact > thresholds.maxPriceImpactPctSpendable) {
       risky.push(`Swap price impact of ${impact.toFixed(2)}% is too high.`);
     } else if (impact > thresholds.maxPriceImpactPctSafe) {
       caution.push(`Swap price impact is ${impact.toFixed(2)}%.`);
     }
   }
 
-  if (risky.length > 0) return { status: "RISKY_ILLIQUID", reasons: [...risky, ...caution] };
-  if (caution.length > 0) return { status: "HIGH_SLIPPAGE", reasons: caution };
-  return { status: "SAFE", reasons: [] };
+  if (risky.length > 0) return { status: "RISKY_ILLIQUID", reasons: [...risky, ...caution, ...caveats] };
+  if (caution.length > 0) return { status: "HIGH_SLIPPAGE", reasons: [...caution, ...caveats] };
+  return { status: "SAFE", reasons: caveats };
 }
 
 export const defaultSafetyScorer: SafetyScorer = { assess: (inputs) => assessTokenSafety(inputs) };

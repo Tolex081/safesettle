@@ -148,6 +148,8 @@ const CU_CREATE_ATA = 40_000;
 const CU_MEMO = 15_000;
 const CU_TRANSFER = 10_000;
 const DIRECT_DEFAULT_MICROLAMPORTS = 10_000;
+/** ~60s of slots (about 400ms each): twice the client's 30s quote refresh. */
+const MAX_QUOTE_AGE_SLOTS = 150;
 
 async function directPriorityMicroLamports(accounts: PublicKey[]): Promise<number> {
   try {
@@ -209,6 +211,15 @@ export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<
   assertQuoteMatchesInvoice(quote, invoice);
   if (isUsdcMint(quote.inputMint)) {
     throw new CheckoutError("INVALID_REQUEST", "Pay with USDC directly — no swap needed.");
+  }
+
+  // A quote is a price at one slot. Refuse one that is far older than the 30s refresh,
+  // so a stale tab cannot build a payment on a price the payer never saw updated.
+  if (quote.contextSlot !== undefined) {
+    const slot = await connection.getSlot("confirmed").catch(() => null);
+    if (slot !== null && slot - quote.contextSlot > MAX_QUOTE_AGE_SLOTS) {
+      throw new CheckoutError("INVALID_REQUEST", "This quote has expired. Refresh the quote and try again.");
+    }
   }
 
   // Re-score server-side: the client's view of safety is never trusted.

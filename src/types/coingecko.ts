@@ -45,4 +45,6 @@ export interface CoinGeckoRequestOptions {
   /** Seconds to cache the upstream response via Next's fetch cache. 0 = no-store. */
   revalidateSeconds?: number;
   signal?: AbortSignal;
+  /** Per-request timeout in ms (default 10s). */
+  timeoutMs?: number;
 }

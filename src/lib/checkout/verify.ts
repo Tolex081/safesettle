@@ -72,8 +72,16 @@ export function verifyPaymentTransaction(
   if (!post || post.mint !== usdcMint) {
     return { kind: "rejected", reason: "The merchant account in this transaction is not a USDC account." };
   }
-  if (post.owner !== undefined && post.owner !== invoice.merchantWallet) {
-    return { kind: "rejected", reason: "The USDC account in this transaction belongs to a different wallet." };
+  // Legacy SPL Token accounts (USDC's program) can have their owner reassigned, so the
+  // ATA address alone does not prove who controls the funds: require the owner to match.
+  if (post.owner !== invoice.merchantWallet) {
+    return {
+      kind: "rejected",
+      reason:
+        post.owner === undefined
+          ? "The RPC node did not report who owns the receiving USDC account; try verifying again."
+          : "The USDC account in this transaction belongs to a different wallet.",
+    };
   }
 
   const pre = balanceAt(meta.preTokenBalances, index);
@@ -91,9 +99,18 @@ export async function fetchAndVerifyPayment(
   invoice: PaymentInvoice,
   usdcMint: string,
 ): Promise<PaymentVerification> {
-  const tx = await connection.getParsedTransaction(signature, {
-    commitment: "confirmed",
-    maxSupportedTransactionVersion: 0,
-  });
+  let tx: ParsedTransactionWithMeta | null;
+  try {
+    tx = await connection.getParsedTransaction(signature, {
+      commitment: "confirmed",
+      maxSupportedTransactionVersion: 0,
+    });
+  } catch (error) {
+    // The node refusing the signature itself is the payer's input, not an outage.
+    if (error instanceof Error && /Invalid param/i.test(error.message)) {
+      return { kind: "rejected", reason: "That is not a valid Solana transaction signature." };
+    }
+    throw error;
+  }
   return tx ? verifyPaymentTransaction(tx, invoice, usdcMint) : { kind: "not_found" };
 }

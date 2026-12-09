@@ -78,7 +78,7 @@ export async function runWalletAudit(walletAddress: string): Promise<WalletAudit
     tokenLossExplanations[c.mint] = fromAi ? { ...rules, ...fromAi } : rules;
   }
 
-  if (attrs.total_holdings > attrs.balances.length) {
+  if (attrs.total_holdings !== null && attrs.total_holdings > attrs.balances.length) {
     warnings.push(`Showing the top ${attrs.balances.length} of ${attrs.total_holdings} holdings by value.`);
   }
 

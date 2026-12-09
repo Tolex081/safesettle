@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/Button";
 import { Warning } from "@/components/ui/Icon";
 import { InkLink } from "@/components/ui/InkLink";
 import { ScrollRise } from "@/components/ui/ScrollRise";
+import { callApi } from "@/lib/api/client";
 import { isValidSolanaAddress } from "@/lib/solana/address";
-import type { ApiResponse } from "@/types/api";
 import type { WalletAuditReport } from "@/types/wallet";
 import { ReportDetail, ReportSummary } from "./AuditReportView";
 import { ChannelLanes } from "./ChannelLanes";
+
+/** A large public exchange wallet (also in the README), so anyone can try an audit at once. */
+const SAMPLE_WALLET = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
 
 /** The page measure. */
 const WRAP = "mx-auto w-full max-w-[1312px] px-5 sm:px-10";
@@ -49,16 +52,15 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
     setState({ phase: "loading", address: wallet });
 
     try {
-      const res = await fetch(`/api/wallet/audit?address=${encodeURIComponent(wallet)}`, {
+      // callApi turns network failures and non-JSON replies (e.g. a platform timeout page)
+      // into an error envelope, so the message shown is always a real one.
+      const body = await callApi<WalletAuditReport>(`/api/wallet/audit?address=${encodeURIComponent(wallet)}`, {
         signal: controller.signal,
       });
-      const body = (await res.json()) as ApiResponse<WalletAuditReport>;
       if (controller.signal.aborted) return;
       setState(body.ok ? { phase: "done", report: body.data } : { phase: "error", message: body.error.message });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      console.error(error);
-      setState({ phase: "error", message: "Could not reach the audit service. Check your connection and try again." });
+    } catch {
+      // Only an abort reaches here: a newer audit replaced this one.
     }
   }, []);
 
@@ -71,6 +73,11 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
     if (!connected) return;
     setAddress(connected);
     void runAudit(connected);
+  };
+
+  const auditSample = () => {
+    setAddress(SAMPLE_WALLET);
+    void runAudit(SAMPLE_WALLET);
   };
 
   const loading = state.phase === "loading";
@@ -101,13 +108,18 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
             </div>
           </form>
 
-          {connected && connected !== address ? (
-            <div className="mt-4 text-small">
+          <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-small">
+            {connected && connected !== address ? (
               <InkLink onClick={useConnected} disabled={loading}>
                 Audit my connected wallet
               </InkLink>
-            </div>
-          ) : null}
+            ) : null}
+            {address !== SAMPLE_WALLET ? (
+              <InkLink onClick={auditSample} disabled={loading}>
+                Try a sample wallet
+              </InkLink>
+            ) : null}
+          </div>
         </div>
       </section>
 
@@ -119,7 +131,7 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
             </div>
             <p className="mt-3 max-w-[72ch] text-small leading-relaxed text-ink-2">
               Reading balances, liquidity, holder concentration and trade history, then writing the diagnosis. This
-              can take up to a minute.
+              usually takes 5 to 20 seconds.
             </p>
           </div>
         ) : null}

@@ -1,6 +1,7 @@
 import "server-only";
 import type { NewsArticle, WalletPnlTokenStat } from "@/lib/coingecko/schemas";
 import { formatPct, formatUsd, formatUsdPrice } from "@/lib/format";
+import { HOLDER_DATA_UNKNOWN_REASON } from "@/lib/risk/scorer";
 import type { LossSeverity, TokenHolding, TokenLossExplanation, TokenPnl } from "@/types/wallet";
 import { toTokenPnl } from "./holdings";
 
@@ -58,7 +59,7 @@ export function selectLossCandidates(
 
   // Positions already sold at a loss.
   for (const stat of pnlStats) {
-    if (held.has(stat.address) || stat.realized_pnl_usd > -MIN_LOSS_USD) continue;
+    if (held.has(stat.address) || stat.realized_pnl_usd === null || stat.realized_pnl_usd > -MIN_LOSS_USD) continue;
     const pnl = toTokenPnl(stat);
     const loss = totalPnl(pnl);
     candidates.push({
@@ -113,7 +114,8 @@ export function lossFactors(c: LossCandidate): string[] {
   if (h?.priceChange24h !== null && h?.priceChange24h !== undefined && h.priceChange24h <= -10) {
     facts.push(`The price moved ${formatPct(h.priceChange24h)} in the last 24 hours.`);
   }
-  if (h) facts.push(...h.safetyReasons);
+  // Data caveats explain the rating, not the loss.
+  if (h) facts.push(...h.safetyReasons.filter((r) => r !== HOLDER_DATA_UNKNOWN_REASON));
   if (h?.isTokenizedStock) {
     facts.push(
       "As a tokenized stock it tracks the underlying share price, and onchain it can trade at a discount when pool liquidity is thin or the stock market is closed.",
@@ -132,10 +134,13 @@ export function ruleBasedExplanation(c: LossCandidate): TokenLossExplanation {
       ? `${c.symbol} is down ${formatUsd(Math.abs(c.lossUsd))}${c.lossPctOfCost !== null ? ` (${formatPct(c.lossPctOfCost)})` : ""}`
       : `${c.symbol} dropped ${formatPct(c.holding?.priceChange24h ?? 0)} in 24h`;
 
+  const holdersUnknown = c.holding?.safetyReasons.includes(HOLDER_DATA_UNKNOWN_REASON) ?? false;
   const reason =
     facts.length > 0
       ? facts.join(" ")
-      : "The price is below your average entry, but no liquidity, holder or honeypot red flag was found, which points to broad market selling rather than a token-specific problem.";
+      : holdersUnknown
+        ? "The price is below your average entry and no liquidity or honeypot red flag was found (holder data was unavailable), which points to broad market selling rather than a token-specific problem."
+        : "The price is below your average entry, but no liquidity, holder or honeypot red flag was found, which points to broad market selling rather than a token-specific problem.";
 
   return {
     symbol: c.symbol,

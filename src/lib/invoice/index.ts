@@ -10,18 +10,33 @@ export { InvoiceConflictError, type InvoiceStore } from "./store";
 
 const globalForStore = globalThis as typeof globalThis & { __safesettleInvoiceStore?: InvoiceStore };
 
+/** Thrown on a serverless host with no Redis configured: invoices would not persist. */
+export class InvoiceStoreNotConfiguredError extends Error {
+  override readonly name = "InvoiceStoreNotConfiguredError";
+  constructor() {
+    super(
+      "Invoice storage is not configured. Set REDIS_URL (or UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) on this deployment.",
+    );
+  }
+}
+
 function createStore(): InvoiceStore {
   const redis = redisConfigFromEnv();
   if (redis) return new RedisInvoiceStore(redis);
-  // Vercel's project directory is read-only; /tmp is writable but per-instance and
-  // ephemeral, so invoices there can vanish. Configure Redis for real deployments.
-  const root = process.env.VERCEL ? tmpdir() : process.cwd();
-  return new FileInvoiceStore(path.join(root, ".data", "invoices"));
+  // Vercel's filesystem is read-only apart from a per-instance, ephemeral /tmp: an
+  // invoice written there can 404 on the next request. Fail loudly instead, unless the
+  // deployer explicitly accepts that for a throwaway preview.
+  if (process.env.VERCEL) {
+    if (process.env.ALLOW_EPHEMERAL_INVOICES !== "1") throw new InvoiceStoreNotConfiguredError();
+    return new FileInvoiceStore(path.join(tmpdir(), ".data", "invoices"));
+  }
+  return new FileInvoiceStore(path.join(process.cwd(), ".data", "invoices"));
 }
 
 /**
  * Process-wide store singleton. Kept on `globalThis` so every route bundle (and dev
  * hot reloads) share one instance and therefore one set of per-invoice locks.
+ * Throws `InvoiceStoreNotConfiguredError` when no persistent store is available.
  */
 export function getInvoiceStore(): InvoiceStore {
   globalForStore.__safesettleInvoiceStore ??= createStore();
