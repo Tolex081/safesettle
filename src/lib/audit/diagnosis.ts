@@ -7,6 +7,14 @@ import { lossFactors, lossSeverity, type LossCandidate } from "./losses";
 
 /** Alias for the newest Flash model, which has a free API tier. Override with GEMINI_MODEL. */
 const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
+/** Lighter model tried when the main one is overloaded or rate-limited. */
+const BACKUP_GEMINI_MODEL = "gemini-flash-lite-latest";
+/** Statuses Google returns for overload or quota; worth another attempt. */
+const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
+const RETRY_DELAY_MS = 1_500;
+const ATTEMPT_TIMEOUT_MS = 25_000;
+/** Total time the AI narrative may add to an audit before falling back to rules. */
+const AI_BUDGET_MS = 50_000;
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export interface DiagnosisContext {
@@ -159,9 +167,33 @@ const GeminiResponseSchema = z.object({
   promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
 });
 
+type GeminiAttempt = { kind: "ok"; res: Response } | { kind: "transient" } | { kind: "fatal" };
+
+/** One generateContent call. Overload, quota and network/timeout failures are "transient". */
+async function callGemini(model: string, apiKey: string, payload: string, timeoutMs: number): Promise<GeminiAttempt> {
+  try {
+    const res = await fetch(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: payload,
+    });
+    if (res.ok) return { kind: "ok", res };
+
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    console.warn(`[audit] AI diagnosis failed on ${model}: ${res.status}${res.status === 429 ? " (rate-limited)" : ""} ${detail}`);
+    return TRANSIENT_STATUSES.has(res.status) ? { kind: "transient" } : { kind: "fatal" };
+  } catch (error) {
+    console.warn(`[audit] AI diagnosis request to ${model} failed`, error instanceof Error ? error.message : error);
+    return { kind: "transient" };
+  }
+}
+
 /**
- * Asks Gemini for the narrative. Returns null when no key is configured, the model
- * declines, or anything fails — callers fall back to the rule-based diagnosis.
+ * Asks Gemini for the narrative: the configured model, once more after a short pause,
+ * then a lighter backup model — but only while failures are transient (overload, quota,
+ * network) and within AI_BUDGET_MS. Returns null when no key is configured, the model
+ * declines, or every attempt fails — callers fall back to the rule-based diagnosis.
  */
 export async function aiDiagnosis(ctx: DiagnosisContext): Promise<Diagnosis | null> {
   const env = getServerEnv();
@@ -169,29 +201,34 @@ export async function aiDiagnosis(ctx: DiagnosisContext): Promise<Diagnosis | nu
   if (!apiKey) return null;
 
   const model = env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL;
+  const attempts = model === BACKUP_GEMINI_MODEL ? [model, model] : [model, model, BACKUP_GEMINI_MODEL];
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    contents: [{ role: "user", parts: [{ text: JSON.stringify(buildFacts(ctx)) }] }],
+    generationConfig: {
+      temperature: 0.3,
+      responseMimeType: "application/json",
+      responseSchema: GEMINI_RESPONSE_SCHEMA,
+    },
+  });
+
+  const deadline = Date.now() + AI_BUDGET_MS;
+  let res: Response | undefined;
+  for (const [i, attemptModel] of attempts.entries()) {
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    const remaining = deadline - Date.now();
+    if (remaining < 3_000) break;
+
+    const attempt = await callGemini(attemptModel, apiKey, payload, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
+    if (attempt.kind === "ok") {
+      res = attempt.res;
+      break;
+    }
+    if (attempt.kind === "fatal") return null;
+  }
+  if (!res) return null;
 
   try {
-    const res = await fetch(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      signal: AbortSignal.timeout(60_000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: [{ role: "user", parts: [{ text: JSON.stringify(buildFacts(ctx)) }] }],
-        generationConfig: {
-          temperature: 0.3,
-          responseMimeType: "application/json",
-          responseSchema: GEMINI_RESPONSE_SCHEMA,
-        },
-      }),
-    });
-
-    if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 300);
-      console.warn(`[audit] AI diagnosis failed: ${res.status}${res.status === 429 ? " (rate-limited)" : ""} ${detail}`);
-      return null;
-    }
-
     const body = GeminiResponseSchema.parse(await res.json());
     const candidate = body.candidates?.[0];
     const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
