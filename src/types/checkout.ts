@@ -23,6 +23,12 @@ export const CheckoutTokenSchema = z.object({
   balanceUi: z.number().nonnegative(),
   priceUsd: UsdAmountSchema.nullable(),
   valueUsd: UsdAmountSchema.nullable(),
+  /** USD reserve of the deepest pool (CoinGecko); null when unknown. Ranks Smart Pay picks. */
+  poolReserveUsd: UsdAmountSchema.nullable(),
+  /** 24h price change of the deepest pool, in percent; null when unknown. */
+  priceChange24h: z.number().nullable(),
+  /** xStocks, Ondo Global Markets and other tokenized equities. */
+  isTokenizedStock: z.boolean(),
   safetyStatus: SafetyStatusSchema.nullable(),
   safetyReasons: z.array(z.string()),
 });
@@ -31,6 +37,8 @@ export type CheckoutToken = z.infer<typeof CheckoutTokenSchema>;
 /** GET /api/checkout/holdings?wallet=<payer> */
 export const CheckoutHoldingsQuerySchema = z.object({
   wallet: SolanaAddressSchema,
+  /** A mint to load ahead of the rest (the convert page's token), so caps never hide it. */
+  mint: SolanaAddressSchema.optional(),
 });
 
 export const CheckoutHoldingsResultSchema = z.object({

@@ -1,14 +1,42 @@
 import { CoingeckoCredit } from "@/components/ui/CoingeckoCredit";
-import { Warning } from "@/components/ui/Icon";
+import { ArrowRight, Warning } from "@/components/ui/Icon";
+import { InkLink } from "@/components/ui/InkLink";
+import { convertHref, convertReason, type ConvertReason } from "@/lib/convert/eligibility";
 import { formatPct, formatTokenAmount, formatUsd, formatUsdPrice, formatUsdShort } from "@/lib/format";
 import { shortenAddress } from "@/lib/solana/address";
 import { usdInWords } from "@/lib/words";
 import type { LossSeverity, TokenHolding, WalletAuditReport } from "@/types/wallet";
 import { CHANNELS } from "./channels";
 import { ChannelShape, SafetyBadge, SeverityChip } from "./SafetyBadge";
+import { TokenizedStockBadge, TokenizedStockNote } from "./TokenizedStock";
 import { TokenLogo } from "./TokenLogo";
 
 const SEVERITY_ORDER: Record<LossSeverity, number> = { high: 0, medium: 1, low: 2 };
+
+const CONVERT_HINT: Record<ConvertReason, string> = {
+  risky: "Exit before liquidity thins further",
+  slippage: "Exit with the slippage shown up front",
+  loss: "Held at a loss",
+};
+
+/** The audit-to-settle exit: opens the convert page for this token, prefilled. */
+function ConvertAction({ h, wallet }: { h: TokenHolding; wallet: string }) {
+  const reason = convertReason(h);
+  if (!reason) return null;
+  return (
+    <p className="mt-2 text-label">
+      <InkLink
+        href={convertHref(h.mint, wallet)}
+        tone="accent"
+        icon={<ArrowRight size={12} />}
+        className="font-semibold whitespace-nowrap"
+      >
+        Convert to Safe USDC
+      </InkLink>
+      <span className="mt-0.5 block text-caption text-ink-3">{CONVERT_HINT[reason]}</span>
+    </p>
+  );
+}
 
 function pnlClass(value: number | null | undefined): string {
   if (value === null || value === undefined || value === 0) return "text-ink";
@@ -90,16 +118,19 @@ function PanelHead({ id, title, note }: { id: string; title: string; note?: stri
 }
 
 /** Below md: each holding as a stacked entry, spendability always in view. */
-function HoldingsList({ holdings }: { holdings: readonly TokenHolding[] }) {
+function HoldingsList({ holdings, wallet }: { holdings: readonly TokenHolding[]; wallet: string }) {
   return (
     <ul className="md:hidden">
-      {holdings.map((h) => (
-        <li key={h.mint} className="border-t border-rule px-5 py-4 first:border-t-0">
+      {holdings.map((h, i) => (
+        <li key={`${h.mint}:${i}`} className="border-t border-rule px-5 py-4 first:border-t-0">
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
               <TokenLogo src={h.logoUrl} symbol={h.symbol} />
               <div className="min-w-0">
-                <p className="truncate font-semibold text-ink">{h.symbol}</p>
+                <p className="flex items-center gap-2 font-semibold text-ink">
+                  <span className="truncate">{h.symbol}</span>
+                  {h.isTokenizedStock ? <TokenizedStockBadge /> : null}
+                </p>
                 <p className="figures truncate text-caption text-ink-3">
                   {formatTokenAmount(h.balanceUi)} · <span className="font-mono">{shortenAddress(h.mint)}</span>
                 </p>
@@ -110,6 +141,7 @@ function HoldingsList({ holdings }: { holdings: readonly TokenHolding[] }) {
           <div className="mt-3">
             <SafetyBadge status={h.safetyStatus} />
             {h.safetyReasons[0] ? <p className="mt-1.5 text-label leading-snug text-ink-2">{h.safetyReasons[0]}</p> : null}
+            <ConvertAction h={h} wallet={wallet} />
           </div>
           <dl className="figures mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-label">
             <div className="flex justify-between gap-2">
@@ -135,13 +167,13 @@ function HoldingsList({ holdings }: { holdings: readonly TokenHolding[] }) {
   );
 }
 
-function HoldingsTable({ holdings }: { holdings: readonly TokenHolding[] }) {
+function HoldingsTable({ holdings, wallet }: { holdings: readonly TokenHolding[]; wallet: string }) {
   if (holdings.length === 0) {
     return <p className="px-6 py-6 text-ui text-ink-2">No token balances on Solana.</p>;
   }
   return (
     <>
-      <HoldingsList holdings={holdings} />
+      <HoldingsList holdings={holdings} wallet={wallet} />
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full border-collapse text-left text-small">
           <thead className="bg-paper-deep text-caption tracking-[0.06em] text-ink-2 uppercase">
@@ -156,17 +188,15 @@ function HoldingsTable({ holdings }: { holdings: readonly TokenHolding[] }) {
             </tr>
           </thead>
           <tbody>
-            {holdings.map((h) => (
-              <tr key={h.mint} className="border-t border-rule align-top transition-colors duration-300 hover:bg-paper-deep/70">
+            {holdings.map((h, i) => (
+              <tr key={`${h.mint}:${i}`} className="border-t border-rule align-top transition-colors duration-300 hover:bg-paper-deep/70">
                 <td className="py-3.5 pr-4 pl-6">
                   <div className="flex items-center gap-3">
                     <TokenLogo src={h.logoUrl} symbol={h.symbol} />
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 font-semibold text-ink">
                         {h.symbol}
-                        {h.isTokenizedStock ? (
-                          <span className="text-tag font-bold tracking-[0.06em] text-ink-3 uppercase">Stock</span>
-                        ) : null}
+                        {h.isTokenizedStock ? <TokenizedStockBadge /> : null}
                       </p>
                       <p className="figures text-caption whitespace-nowrap text-ink-3">
                         {formatTokenAmount(h.balanceUi)} · <span className="font-mono">{shortenAddress(h.mint)}</span>
@@ -184,6 +214,7 @@ function HoldingsTable({ holdings }: { holdings: readonly TokenHolding[] }) {
                 <td className="max-w-72 py-3.5 pr-6 pl-6">
                   <SafetyBadge status={h.safetyStatus} />
                   {h.safetyReasons[0] ? <p className="mt-1.5 text-caption leading-snug text-ink-2">{h.safetyReasons[0]}</p> : null}
+                  <ConvertAction h={h} wallet={wallet} />
                 </td>
               </tr>
             ))}
@@ -197,6 +228,7 @@ function HoldingsTable({ holdings }: { holdings: readonly TokenHolding[] }) {
 /** Why: the diagnosis beside each loss explained, then every holding in full. */
 export function ReportDetail({ report }: { report: WalletAuditReport }) {
   const logoByMint = new Map(report.holdings.map((h) => [h.mint, h.logoUrl]));
+  const stocks = report.holdings.filter((h) => h.isTokenizedStock);
   const losses = Object.entries(report.tokenLossExplanations).sort(
     ([, a], [, b]) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || (a.lossUsd ?? 0) - (b.lossUsd ?? 0),
   );
@@ -248,9 +280,13 @@ export function ReportDetail({ report }: { report: WalletAuditReport }) {
         </section>
       </div>
 
+      {stocks.length > 0 ? (
+        <TokenizedStockNote symbols={[...new Set(stocks.map((h) => h.symbol))]} context="audit" />
+      ) : null}
+
       <section aria-labelledby="holdings-heading" className="overflow-hidden rounded-lg border border-rule">
         <PanelHead id="holdings-heading" title="Holdings" />
-        <HoldingsTable holdings={report.holdings} />
+        <HoldingsTable holdings={report.holdings} wallet={report.walletAddress} />
       </section>
 
       <p className="text-label text-ink-3">

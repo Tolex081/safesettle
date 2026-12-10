@@ -29,6 +29,7 @@ function NetworkBadge({ className = "" }: { className?: string }) {
 
 const NAV_LINKS = [
   { href: "/", label: "Audit" },
+  { href: "/convert", label: "Convert" },
   { href: "/invoice/new", label: "Create invoice" },
 ] as const;
 

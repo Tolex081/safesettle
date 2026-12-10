@@ -5,6 +5,7 @@ import { assessTokenSafety } from "@/lib/risk/scorer";
 import { baseUnitsToUiNumber } from "@/lib/solana/amounts";
 import { isValidSolanaAddress } from "@/lib/solana/address";
 import { WSOL_MINT } from "@/lib/solana/constants";
+import { isTokenizedStock } from "@/lib/tokenized-stock";
 import type { TokenHolding, TokenPnl, TokenProgram } from "@/types/wallet";
 import type { AuditInputs } from "./collect";
 
@@ -24,13 +25,19 @@ export function top10HolderPctOf(info: TokenInfoAttributes | undefined): number 
   return Math.min(100, Math.max(0, pct));
 }
 
-const STOCK_CATEGORY = /stock|equit/i;
-const STOCK_NAME = /\bxstocks?\b|tokenized stock|\(ondo tokenized\)/i;
-
-/** Tokenized equities (xStocks, Ondo Global Markets, …) by category, then by name. */
-export function isTokenizedStockToken(name: string, info: TokenInfoAttributes | undefined): boolean {
-  const tags = [...(info?.categories ?? []), ...(info?.gt_category_ids ?? [])];
-  return tags.some((t) => STOCK_CATEGORY.test(t)) || STOCK_NAME.test(name);
+/** Tokenized equities (xStocks, Ondo Global Markets, …) by category, name or ticker. */
+export function isTokenizedStockToken(
+  name: string,
+  info: TokenInfoAttributes | undefined,
+  symbol?: string | null,
+  tokenProgram?: TokenProgram | null,
+): boolean {
+  return isTokenizedStock({
+    name,
+    symbol: symbol || info?.symbol || null,
+    tokenProgram,
+    categories: [...(info?.categories ?? []), ...(info?.gt_category_ids ?? [])],
+  });
 }
 
 /** Null when there is no stat, or CoinGecko could not compute its realized PnL. */
@@ -74,7 +81,7 @@ function buildHolding(
   const priceChange24h = item.h24_price_change_percentage ?? pool?.price_change_percentage?.h24 ?? null;
   const poolReserveUsd = nonNegative(pool?.reserve_in_usd ?? item.total_reserve_in_usd ?? attrs?.total_reserve_in_usd);
   const top10HolderPct = top10HolderPctOf(info);
-  const isTokenizedStock = isTokenizedStockToken(item.name, info);
+  const tokenizedStock = isTokenizedStockToken(item.name, info, item.symbol, tokenProgram);
 
   const onBondingCurve =
     (attrs?.launchpad_details?.completed ?? info?.launchpad_details?.completed) === false;
@@ -83,7 +90,7 @@ function buildHolding(
     priceUsd,
     poolReserveUsd,
     top10HolderPct,
-    isTokenizedStock,
+    isTokenizedStock: tokenizedStock,
     isHoneypot: info?.is_honeypot === true,
     onBondingCurve,
   });
@@ -102,7 +109,7 @@ function buildHolding(
     priceChange24h,
     poolReserveUsd,
     top10HolderPct,
-    isTokenizedStock,
+    isTokenizedStock: tokenizedStock,
     safetyStatus: status,
     safetyReasons: reasons,
     pnl: toTokenPnl(pnlStat),

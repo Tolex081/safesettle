@@ -35,6 +35,7 @@ import {
   toInstruction,
 } from "./transaction";
 import { buildReceipt } from "./receipt";
+import { receiptSafety, recordCheckoutSafety } from "./receipt-safety";
 import { invoiceReference } from "./solana-pay";
 import { fetchAndVerifyPayment, type PaymentVerification } from "./verify";
 
@@ -81,7 +82,7 @@ function assertQuoteMatchesInvoice(quote: JupiterQuoteResponse, invoice: Payment
   }
 }
 
-function priceImpactPercent(quote: JupiterQuoteResponse): number {
+export function priceImpactPercent(quote: JupiterQuoteResponse): number {
   const fraction = Number(quote.priceImpactPct);
   if (!Number.isFinite(fraction)) throw new CheckoutError("UPSTREAM_ERROR", "Jupiter returned an invalid price impact.");
   return Math.max(0, fraction * 100);
@@ -199,6 +200,7 @@ export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<
       fallbackComputeUnits: CU_TRANSFER + CU_MEMO + (merchantAtaExists ? 0 : CU_CREATE_ATA) + 10_000,
       priorityFee: { kind: "microLamports", value: await directPriorityMicroLamports([merchantAta, payerAta]) },
     });
+    await recordCheckoutSafety(invoice.id, { kind: "direct", inputMint: usdcMint.toBase58() });
     return {
       invoiceId: invoice.id,
       kind: "direct",
@@ -269,6 +271,14 @@ export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<
         : { kind: "microLamports", value: jupiterPrice ?? DIRECT_DEFAULT_MICROLAMPORTS },
   });
 
+  // For the receipt: the token, its quoted price impact and the figures it was scored on.
+  await recordCheckoutSafety(invoice.id, {
+    kind: "swap",
+    inputMint: quote.inputMint,
+    priceImpactPct: priceImpactPercent(quote),
+    safety,
+  });
+
   return {
     invoiceId: invoice.id,
     kind: "swap",
@@ -316,10 +326,17 @@ async function settle(
   signature: string,
   outcome: Extract<PaymentVerification, { kind: "verified" }>,
 ): Promise<ConfirmPaymentResult> {
-  const receipt = await buildReceipt(outcome.tx, outcome.receivedRaw).catch((error: unknown) => {
+  const built = await buildReceipt(outcome.tx, outcome.receivedRaw).catch((error: unknown) => {
     console.warn("[confirm] receipt unavailable", error instanceof Error ? error.message : error);
     return null;
   });
+  const safety = built
+    ? await receiptSafety(invoice.id, built).catch((error: unknown) => {
+        console.warn("[confirm] safety snapshot unavailable", error instanceof Error ? error.message : error);
+        return null;
+      })
+    : null;
+  const receipt = built ? { ...built, safety } : null;
   const updated = await getInvoiceStore().markPaid(invoice.id, signature, receipt);
   if (!updated) throw new CheckoutError("NOT_FOUND", "Invoice not found.");
   if (updated.settlementSignature !== signature) {

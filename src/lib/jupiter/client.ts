@@ -95,6 +95,30 @@ export function getExactOutQuote({ inputMint, outputMint, outAmount, slippageBps
   return jupiterFetch(`/quote?${params}`, JupiterQuoteResponseSchema) as Promise<JupiterQuoteResponse>;
 }
 
+export interface ExactInQuoteParams {
+  inputMint: string;
+  outputMint: string;
+  /** Exact input, in input base units. */
+  inAmount: bigint;
+  slippageBps: number;
+}
+
+/**
+ * GET /quote in ExactIn mode: sells exactly `inAmount`; slippage applies to the output
+ * (`otherAmountThreshold` is the minimum received). Used by Convert to USDC.
+ */
+export function getExactInQuote({ inputMint, outputMint, inAmount, slippageBps }: ExactInQuoteParams) {
+  const params = new URLSearchParams({
+    inputMint,
+    outputMint,
+    amount: inAmount.toString(),
+    swapMode: "ExactIn",
+    slippageBps: String(slippageBps),
+    maxAccounts: String(CHECKOUT_MAX_ACCOUNTS),
+  });
+  return jupiterFetch(`/quote?${params}`, JupiterQuoteResponseSchema) as Promise<JupiterQuoteResponse>;
+}
+
 /** POST /swap-instructions — the swap as raw instructions, so we can add our own. */
 export function getSwapInstructions(request: JupiterSwapRequest): Promise<JupiterSwapInstructionsResponse> {
   return jupiterFetch("/swap-instructions", JupiterSwapInstructionsResponseSchema, {

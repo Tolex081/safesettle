@@ -1,9 +1,12 @@
 import { z } from "zod";
 import {
   IsoTimestampSchema,
+  PercentSchema,
   SolanaAddressSchema,
   TransactionSignatureSchema,
+  UsdAmountSchema,
 } from "./common";
+import { SafetyStatusSchema } from "./wallet";
 
 /** USDC has 6 decimals; amounts beyond that cannot be settled exactly. */
 export const USDC_AMOUNT_REGEX = /^(0|[1-9]\d{0,11})(\.\d{1,6})?$/;
@@ -37,6 +40,31 @@ export type InvoiceStatus = z.infer<typeof InvoiceStatusSchema>;
  * What the payment looked like, read from the settling transaction when it was verified.
  * Amounts are exact decimal strings; the USD figure is CoinGecko's price at verification.
  */
+export const PAYMENT_SAFETY_SOURCES = ["market-data", "base-asset", "quote-only", "direct"] as const;
+
+/**
+ * How safe the token the payer spent was, kept on the receipt. "checkout": captured by the
+ * server from the live quote it built the payment on. "verification": the quote was not on
+ * record (paid elsewhere, or the record expired), so CoinGecko data was read when the payment
+ * was verified, without a price impact. No arrays: the Redis store round-trips receipts
+ * through Lua's cjson, which turns an empty array into an object.
+ */
+export const PaymentSafetySnapshotSchema = z.object({
+  basis: z.enum(["checkout", "verification"]),
+  status: SafetyStatusSchema,
+  source: z.enum(PAYMENT_SAFETY_SOURCES),
+  /** The main reason behind the rating; null when every check passed. */
+  topReason: z.string().max(300).nullable(),
+  /** Jupiter's quoted price impact, in percent; 0 for a direct USDC transfer. */
+  priceImpactPct: z.number().nonnegative().nullable(),
+  priceUsd: UsdAmountSchema.nullable(),
+  poolReserveUsd: UsdAmountSchema.nullable(),
+  top10HolderPct: PercentSchema.nullable(),
+  isTokenizedStock: z.boolean(),
+  checkedAt: IsoTimestampSchema,
+});
+export type PaymentSafetySnapshot = z.infer<typeof PaymentSafetySnapshotSchema>;
+
 export const PaymentReceiptSchema = z.object({
   payerWallet: SolanaAddressSchema,
   /** The token the payer spent; null if it could not be read from the transaction. */
@@ -50,6 +78,8 @@ export const PaymentReceiptSchema = z.object({
   /** Block time of the transaction; null if the node did not report one. */
   paidAt: IsoTimestampSchema.nullable(),
   verifiedAt: IsoTimestampSchema,
+  /** Safety of the token spent; absent on receipts written before snapshots were added. */
+  safety: PaymentSafetySnapshotSchema.nullable().optional(),
 });
 export type PaymentReceipt = z.infer<typeof PaymentReceiptSchema>;
 

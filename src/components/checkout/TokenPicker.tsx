@@ -1,9 +1,17 @@
 import { channelOf } from "@/components/audit/channels";
 import { ChannelShape } from "@/components/audit/SafetyBadge";
+import { TokenizedStockBadge } from "@/components/audit/TokenizedStock";
 import { TokenLogo } from "@/components/audit/TokenLogo";
 import { CoingeckoCredit } from "@/components/ui/CoingeckoCredit";
 import { formatTokenAmount, formatUsd } from "@/lib/format";
 import type { CheckoutToken } from "@/types/checkout";
+
+/** The Smart Pay pick, as the picker marks it. */
+export interface RecommendedMark {
+  mint: string;
+  badge: string;
+  status: "SAFE" | "HIGH_SLIPPAGE";
+}
 
 /** The order the payer meets the channels in: clear first, held last. */
 const GROUPS = [
@@ -25,7 +33,7 @@ function TokenOption({
 }: {
   t: CheckoutToken;
   selected: boolean;
-  recommended: boolean;
+  recommended: RecommendedMark | null;
   onSelect: (mint: string) => void;
 }) {
   const blocked = t.safetyStatus === "RISKY_ILLIQUID";
@@ -62,9 +70,14 @@ function TokenOption({
         <span className={`block truncate font-semibold ${blocked ? "text-ink-2" : "text-ink"}`}>
           {t.symbol}
           {t.isUsdc ? <span className="ml-2 text-caption font-normal text-ink-3">no swap needed</span> : null}
+          {t.isTokenizedStock ? <TokenizedStockBadge className="ml-2 align-[1px]" /> : null}
           {recommended ? (
-            <span className="ml-2 inline-flex h-5 items-center rounded-[4px] bg-plate-safe px-1.5 align-[1px] text-caption font-semibold text-on-plate-safe">
-              Recommended
+            <span
+              className={`ml-2 inline-flex h-5 items-center rounded-[4px] px-1.5 align-[1px] text-caption font-semibold ${
+                recommended.status === "SAFE" ? "bg-plate-safe text-on-plate-safe" : "bg-plate-caution text-on-plate-caution"
+              }`}
+            >
+              {recommended.badge}
             </span>
           ) : null}
         </span>
@@ -84,13 +97,13 @@ function TokenOption({
 export function TokenPicker({
   tokens,
   selectedMint,
-  recommendedMint,
+  recommended,
   onSelect,
   disabled,
 }: {
   tokens: readonly CheckoutToken[];
   selectedMint: string | null;
-  recommendedMint: string | null;
+  recommended: RecommendedMark | null;
   onSelect: (mint: string) => void;
   disabled: boolean;
 }) {
@@ -126,7 +139,7 @@ export function TokenPicker({
                   key={t.mint}
                   t={t}
                   selected={t.mint === selectedMint}
-                  recommended={t.mint === recommendedMint}
+                  recommended={recommended && t.mint === recommended.mint ? recommended : null}
                   onSelect={onSelect}
                 />
               ))}

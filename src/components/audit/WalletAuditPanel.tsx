@@ -7,14 +7,22 @@ import { Warning } from "@/components/ui/Icon";
 import { InkLink } from "@/components/ui/InkLink";
 import { ScrollRise } from "@/components/ui/ScrollRise";
 import { callApi } from "@/lib/api/client";
-import { isValidSolanaAddress } from "@/lib/solana/address";
+import { isValidSolanaAddress, shortenAddress } from "@/lib/solana/address";
 import { ReportShare } from "@/components/report/ReportShare";
 import type { WalletAuditResponse } from "@/types/report";
 import { ReportDetail, ReportSummary } from "./AuditReportView";
 import { ChannelLanes } from "./ChannelLanes";
 
-/** A large public exchange wallet (also in the README), so anyone can try an audit at once. */
-const SAMPLE_WALLET = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+/**
+ * Public wallets anyone can audit in one click (also in the README); the last is a large
+ * exchange wallet. Pills show only the address: what each holds is whatever the audit finds.
+ */
+const SAMPLE_WALLETS = [
+  "C8BSJt7GVYZNpkLTM9rHFzh1VQm14bYQPQFS77NSSugG",
+  "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
+  "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9",
+  "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+] as const;
 
 /** The page measure. */
 const WRAP = "mx-auto w-full max-w-[1312px] px-5 sm:px-10";
@@ -76,9 +84,9 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
     void runAudit(connected);
   };
 
-  const auditSample = () => {
-    setAddress(SAMPLE_WALLET);
-    void runAudit(SAMPLE_WALLET);
+  const auditSample = (wallet: string) => {
+    setAddress(wallet);
+    void runAudit(wallet);
   };
 
   const loading = state.phase === "loading";
@@ -109,17 +117,37 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
             </div>
           </form>
 
-          <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-small">
+          <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-small empty:hidden">
             {connected && connected !== address ? (
               <InkLink onClick={useConnected} disabled={loading}>
                 Audit my connected wallet
               </InkLink>
             ) : null}
-            {address !== SAMPLE_WALLET ? (
-              <InkLink onClick={auditSample} disabled={loading}>
-                Try a sample wallet
-              </InkLink>
-            ) : null}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Sample wallets">
+            <span className="mr-1 text-label text-ink-3">Try a sample wallet:</span>
+            {SAMPLE_WALLETS.map((wallet) => {
+              const current = address.trim() === wallet;
+              return (
+                <button
+                  key={wallet}
+                  type="button"
+                  onClick={() => auditSample(wallet)}
+                  disabled={loading}
+                  aria-pressed={current}
+                  aria-label={`Audit sample wallet ${wallet}`}
+                  title={wallet}
+                  className={`h-8 cursor-pointer rounded-full border px-3 font-mono text-label transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-60 ${
+                    current
+                      ? "border-ink bg-ink text-paper"
+                      : "border-rule-strong bg-paper text-ink-2 hover:border-ink hover:text-ink"
+                  }`}
+                >
+                  {shortenAddress(wallet, 4)}
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>
