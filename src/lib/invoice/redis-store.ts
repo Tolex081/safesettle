@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "redis";
 import { PaymentInvoiceSchema, PaymentReceiptSchema, type PaymentInvoice, type PaymentReceipt } from "@/types/invoice";
-import { InvoiceConflictError, type InvoiceStore } from "./store";
+import { InvoiceConflictError, type InvoiceStore, type WalletInvoices } from "./store";
 
 /**
  * Invoices in Redis, over either a standard `REDIS_URL` connection or Upstash's REST API.
@@ -86,11 +86,93 @@ export function getSharedRedisCommand(): RedisCommand | null {
   return globalForRedis.__safesettleRedis;
 }
 
+const INVOICE_KEY_PREFIX = "safesettle:invoice:";
+/** Bumped when the wallet indexes need rebuilding from the invoices themselves. */
+const INDEX_VERSION = "1";
+const INDEX_VERSION_KEY = "safesettle:wallet-index-version";
+const SCAN_BATCH = 200;
+
+const createdIndex = (wallet: string) => `safesettle:wallet-created:${wallet}`;
+const paidIndex = (wallet: string) => `safesettle:wallet-paid:${wallet}`;
+
+function timeOf(iso: string | null | undefined): number {
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(ms) ? ms : Date.now();
+}
+
+/**
+ * Per-wallet indexes, as sorted sets of invoice ids scored by time: one for invoices a
+ * wallet created, one for invoices it paid. Invoices saved before the indexes existed are
+ * indexed once, by a scan, the first time any history is read.
+ */
 export class RedisInvoiceStore implements InvoiceStore {
   constructor(private readonly command: RedisCommand) {}
 
   private key(id: string): string {
-    return `safesettle:invoice:${id}`;
+    return `${INVOICE_KEY_PREFIX}${id}`;
+  }
+
+  private async index(invoice: PaymentInvoice): Promise<void> {
+    await this.command(["ZADD", createdIndex(invoice.merchantWallet), String(timeOf(invoice.createdAt)), invoice.id]);
+    const payer = invoice.status === "PAID" ? invoice.receipt?.payerWallet : undefined;
+    if (payer) {
+      const paidAt = invoice.receipt?.paidAt ?? invoice.receipt?.verifiedAt;
+      await this.command(["ZADD", paidIndex(payer), String(timeOf(paidAt)), invoice.id]);
+    }
+  }
+
+  /** One-time scan that indexes invoices saved before the indexes existed. */
+  private async ensureIndexed(): Promise<void> {
+    if ((await this.command(["GET", INDEX_VERSION_KEY])) === INDEX_VERSION) return;
+    let cursor = "0";
+    do {
+      const reply = (await this.command(["SCAN", cursor, "MATCH", `${INVOICE_KEY_PREFIX}*`, "COUNT", String(SCAN_BATCH)])) as [
+        string,
+        string[],
+      ];
+      cursor = String(reply[0]);
+      const keys = reply[1] ?? [];
+      if (keys.length === 0) continue;
+      const values = (await this.command(["MGET", ...keys])) as unknown[];
+      for (const raw of values) {
+        try {
+          const invoice = this.parse(raw);
+          if (invoice) await this.index(invoice);
+        } catch {
+          // A malformed record is skipped, not fatal for everyone's history.
+        }
+      }
+    } while (cursor !== "0");
+    await this.command(["SET", INDEX_VERSION_KEY, INDEX_VERSION]);
+  }
+
+  private async readMany(ids: string[]): Promise<PaymentInvoice[]> {
+    if (ids.length === 0) return [];
+    const values = (await this.command(["MGET", ...ids.map((id) => this.key(id))])) as unknown[];
+    const invoices: PaymentInvoice[] = [];
+    for (const raw of values) {
+      try {
+        const invoice = this.parse(raw);
+        if (invoice) invoices.push(invoice);
+      } catch {
+        // Skip a malformed record.
+      }
+    }
+    return invoices;
+  }
+
+  async listByWallet(wallet: string, limit: number): Promise<WalletInvoices> {
+    await this.ensureIndexed();
+    const top = String(Math.max(0, limit - 1));
+    const [createdIds, paidIds] = (await Promise.all([
+      this.command(["ZREVRANGE", createdIndex(wallet), "0", top]),
+      this.command(["ZREVRANGE", paidIndex(wallet), "0", top]),
+    ])) as [string[], string[]];
+    const [created, paid] = await Promise.all([this.readMany(createdIds ?? []), this.readMany(paidIds ?? [])]);
+    return {
+      created: created.filter((i) => i.merchantWallet === wallet),
+      paid: paid.filter((i) => i.receipt?.payerWallet === wallet),
+    };
   }
 
   private parse(raw: unknown): PaymentInvoice | null {
@@ -103,6 +185,10 @@ export class RedisInvoiceStore implements InvoiceStore {
     const valid = PaymentInvoiceSchema.parse(invoice);
     const result = await this.command(["SET", this.key(valid.id), JSON.stringify(valid), "NX"]);
     if (result !== "OK") throw new InvoiceConflictError(`Invoice ${valid.id} already exists`);
+    // History is secondary: a failed index write must not fail the invoice.
+    await this.index(valid).catch((error: unknown) => {
+      console.warn("[invoice] wallet index write failed", error instanceof Error ? error.message : error);
+    });
   }
 
   async get(id: string): Promise<PaymentInvoice | null> {
@@ -111,7 +197,13 @@ export class RedisInvoiceStore implements InvoiceStore {
 
   async markPaid(id: string, settlementSignature: string, receipt: PaymentReceipt | null): Promise<PaymentInvoice | null> {
     const receiptJson = receipt ? JSON.stringify(PaymentReceiptSchema.parse(receipt)) : "";
-    return this.parse(await this.command(["EVAL", PAID_SCRIPT, "1", this.key(id), settlementSignature, receiptJson]));
+    const updated = this.parse(await this.command(["EVAL", PAID_SCRIPT, "1", this.key(id), settlementSignature, receiptJson]));
+    if (updated?.settlementSignature === settlementSignature) {
+      await this.index(updated).catch((error: unknown) => {
+        console.warn("[invoice] wallet index write failed", error instanceof Error ? error.message : error);
+      });
+    }
+    return updated;
   }
 }
 

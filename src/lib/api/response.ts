@@ -4,6 +4,7 @@ import type { ApiErrorCode, ApiFailure, ApiSuccess, ApiValidationIssue } from "@
 
 const STATUS_BY_CODE: Readonly<Record<ApiErrorCode, number>> = {
   INVALID_REQUEST: 400,
+  UNAUTHORIZED: 401,
   NOT_FOUND: 404,
   CONFLICT: 409,
   UNSAFE_TOKEN: 422,

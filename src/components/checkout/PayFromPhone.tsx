@@ -1,61 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { QrCode } from "@/components/ui/QrCode";
-import { callApi } from "@/lib/api/client";
-import type { ConfirmPaymentResult, PaymentInvoice } from "@/types/invoice";
-
-/** How often an open QR panel asks the server whether the payment has landed. */
-const DETECT_INTERVAL_MS = 4_000;
 
 /**
- * A Solana Pay QR code for the exact USDC amount. While it is open (and the tab is
- * visible) the page polls for the payment, so the invoice flips to paid on its own once
- * the phone wallet sends it.
+ * A Solana Pay QR code for the exact USDC amount. The payment page watches for the payment
+ * (see useInvoiceWatch), so the invoice turns Paid on its own once the phone wallet sends it.
  */
 export function PayFromPhone({
   url,
-  invoiceId,
   amountLabel,
   defaultOpen,
-  onPaid,
 }: {
   url: string;
-  invoiceId: string;
   amountLabel: string;
   defaultOpen: boolean;
-  onPaid: (invoice: PaymentInvoice) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [watching, setWatching] = useState(false);
-  const onPaidRef = useRef(onPaid);
-  useEffect(() => {
-    onPaidRef.current = onPaid;
-  }, [onPaid]);
-
-  useEffect(() => {
-    if (!open) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      if (document.visibilityState === "visible") {
-        setWatching(true);
-        const res = await callApi<ConfirmPaymentResult>("/api/invoice/detect", { json: { invoiceId } });
-        if (stopped) return;
-        if (res.ok && res.data.state === "PAID") {
-          onPaidRef.current(res.data.invoice);
-          return;
-        }
-      }
-      timer = setTimeout(() => void tick(), DETECT_INTERVAL_MS);
-    };
-    timer = setTimeout(() => void tick(), DETECT_INTERVAL_MS);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [open, invoiceId]);
-
   return (
     <details
       open={open}
@@ -83,12 +44,10 @@ export function PayFromPhone({
             <a href={url} className="font-semibold text-accent underline decoration-rule-strong underline-offset-4 sm:hidden">
               Open in wallet app
             </a>
-            {watching ? (
-              <span className="inline-flex items-center gap-2 text-ink-3" aria-live="polite">
-                <span aria-hidden className="hall-pulse size-1.5 rounded-full bg-accent" />
-                Watching for the payment…
-              </span>
-            ) : null}
+            <span className="inline-flex items-center gap-2 text-ink-3">
+              <span aria-hidden className="hall-pulse size-1.5 rounded-full bg-accent" />
+              Watching for the payment…
+            </span>
           </p>
         </div>
       </div>

@@ -42,9 +42,9 @@ Run each step and check the expected result. If something fails, note what you s
 
 | # | Do this | You should see |
 | --- | --- | --- |
-| T1 | Open the home page and press the sample wallet pill starting `5tzF…` | Within 3 to 20 seconds: total value, PnL, a safety grade (A to F), **Diagnosis**, **Explain my loss**, and **Holdings** with *Safe / High slippage / Risky* labels. TSLAx or CRCLx carry a **Tokenized stock** badge. "Powered by CoinGecko API" appears below the report. |
+| T1 | Open the home page and press **Try a sample wallet** (`5tzF…`) | Within 3 to 20 seconds: total value, PnL, a safety grade (A to F), **Diagnosis**, **Explain my loss**, and **Holdings** with *Safe / High slippage / Risky* labels. TSLAx or CRCLx carry a **Tokenized stock** badge. "Powered by CoinGecko API" appears below the report. |
 | T2 | Press **Copy link** in the share section and open the link in a new tab | A `/report/…` page with the report card |
-| T3 | Connect **Wallet A** and press **Audit my connected wallet** | Your own holdings, with **Convert to Safe USDC** on risky or losing holdings |
+| T3 | Connect **Wallet A** and approve the free **sign-in message** in Phantom, then press **Audit my wallet** | Before the audit, **Your wallet** shows your balances. The audit adds your PnL, with **Convert to Safe USDC** on risky or losing holdings. |
 | T4 | Press **Convert to Safe USDC** on the memecoin (or open **Convert** in the navbar), choose **25%** | A live quote: USDC you receive, the minimum after slippage, price impact, the difference from the CoinGecko value, and the safety rating. A confirmation box if the token isn't *Safe*. |
 | T5 | Sign the conversion in the wallet (optional, it's real) | Success message; USDC arrives in Wallet A |
 | T6 | Open **Create invoice**. Name: `Ada's Design Studio`, amount: `1.00`, receiving wallet: **Wallet B**, note: `Logo design, invoice #42`. Press **Create payment link**. | The amount written out in words, the preview "Your client will see", then a payment link and a QR code |
@@ -52,8 +52,9 @@ Run each step and check the expected result. If something fails, note what you s
 | T8 | Connect **Wallet A** on the payment page | **Pay with**: Smart Pay preselects a token with a badge such as *No swap · Safe*. Picking another token shows a live quote (refreshed every 30 seconds) and its safety rating. *Risky* tokens are blocked. **Use best token** switches back. |
 | T9 | Pick the liquid token (JUP or BONK) and pay. Approve in the wallet pop-up. | The invoice turns **Paid** after on-chain verification |
 | T10 | Open the receipt (`/receipt/<invoiceId>`) | **Verified Safe Receipt**: USDC received, what the payer spent and its USD value, safety snapshot, network fee and a **Solscan** link |
+| T11 | Open **History** in the navbar | The invoice you created (now **Paid**, with its receipt) under Wallet B, or the invoice you paid under Wallet A, and your recent transactions with Solscan links |
 
-If all ten pass, create **a fresh invoice** for the real recording (the test one is already paid).
+If all eleven pass, create **a fresh invoice** for the real recording (the test one is already paid).
 
 ---
 
@@ -78,7 +79,7 @@ The narration under each scene is a draft. Claude will fit it to your footage.
 ### Scene 2: Wallet audit, 0:12 to 0:50 (`02-audit.mp4`)
 
 **Do:**
-1. Press the sample wallet pill starting `5tzF…`.
+1. Press **Try a sample wallet** (`5tzF…`).
 2. When the report loads, stop on the value, PnL and **safety grade**.
 3. Scroll to **Diagnosis** and **Explain my loss**; pause 3 seconds on each.
 4. Scroll to **Holdings**. Rest the mouse on one *Safe*, one *High slippage* and one *Risky* row so their reasons show, and on a **Tokenized stock** badge.

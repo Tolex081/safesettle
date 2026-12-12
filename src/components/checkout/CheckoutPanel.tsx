@@ -3,7 +3,7 @@
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { VersionedTransaction } from "@solana/web3.js";
 import { motion, type Variants } from "motion/react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SafetyBadge } from "@/components/audit/SafetyBadge";
 import { TokenizedStockNote } from "@/components/audit/TokenizedStock";
 import { Button } from "@/components/ui/Button";
@@ -26,11 +26,17 @@ import { InvoiceSummary } from "./InvoiceSummary";
 import { PayFromPhone } from "./PayFromPhone";
 import { PaymentReceiptView } from "./PaymentReceiptView";
 import { TokenPicker } from "./TokenPicker";
+import { useInvoiceWatch } from "./useInvoiceWatch";
 
 const SLIPPAGE_OPTIONS_BPS = [50, 100, 200] as const;
 const QUOTE_REFRESH_MS = 30_000;
 const VERIFY_ATTEMPTS = 4;
 const VERIFY_RETRY_MS = 2_000;
+/**
+ * A transaction prepared in the background is used only while its blockhash is young:
+ * blockhashes expire after about a minute, and the quote refresh rebuilds it every 30s.
+ */
+const PREBUILT_MAX_AGE_MS = 40_000;
 
 type HoldingsEntry = { key: string; result: ApiResponse<CheckoutHoldingsResult> };
 type QuoteEntry = {
@@ -46,6 +52,8 @@ type QuoteEntry = {
  * that maximum spend. A refreshed quote that could cost more needs a new confirmation.
  */
 type Acceptance = { mint: string; slippageBps: number; maxInputAmountRaw: string };
+/** A payment transaction built ahead of the click, for one quote and acceptance. */
+type Prebuilt = { key: string; builtAt: number; data: SwapBuildResult };
 
 type PayState =
   | { phase: "idle" }
@@ -103,6 +111,9 @@ export function CheckoutPanel({
   const [quote, setQuote] = useState<QuoteEntry | null>(null);
   const [acceptance, setAcceptance] = useState<Acceptance | null>(null);
   const [pay, setPay] = useState<PayState>({ phase: "idle" });
+  const [prebuilt, setPrebuilt] = useState<Prebuilt | null>(null);
+  /** Bumped after a transaction is used, so a retry finds a fresh one ready. */
+  const [buildNonce, setBuildNonce] = useState(0);
 
   const pending = invoice.status === "PENDING";
   const amountLabel = formatUsdcAmount(invoice.amountUsdc);
@@ -185,6 +196,45 @@ export function CheckoutPanel({
   const needsConfirm = q?.safetyStatus === "HIGH_SLIPPAGE";
   const canPay = Boolean(q && !refreshing && !insufficient && (!needsConfirm || accepted) && !busy);
 
+  // ── Prepare the transaction while the payer reads the quote ──
+  // Building it takes the server a second or more (Jupiter, RPC, simulation). Doing that
+  // here, and again on every quote refresh, lets "Pay" open the wallet at once.
+  // Not tied to `busy`: a click while the build is still running waits for it.
+  const prebuildable = Boolean(q && !refreshing && !insufficient && (!needsConfirm || accepted));
+  const buildKey =
+    prebuildable && shownQuote ? `${shownQuote.key}:${accepted ? "accepted" : "-"}:${buildNonce}` : null;
+  const inflightBuild = useRef<{ key: string; promise: Promise<ApiResponse<SwapBuildResult>> } | null>(null);
+  const buildBody = useMemo(
+    () =>
+      !payer || !q
+        ? null
+        : q.kind === "swap"
+          ? { kind: "swap" as const, invoiceId: invoice.id, payerWallet: payer, quote: q.quote, acceptHighSlippage: accepted }
+          : { kind: "direct" as const, invoiceId: invoice.id, payerWallet: payer },
+    [payer, q, invoice.id, accepted],
+  );
+  useEffect(() => {
+    if (!buildKey || !buildBody) return;
+    const controller = new AbortController();
+    const promise = callApi<SwapBuildResult>("/api/swap/build", { json: buildBody, signal: controller.signal });
+    inflightBuild.current = { key: buildKey, promise };
+    promise
+      .then((res) => {
+        if (res.ok) setPrebuilt({ key: buildKey, builtAt: Date.now(), data: res.data });
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+      if (inflightBuild.current?.promise === promise) inflightBuild.current = null;
+    };
+  }, [buildKey, buildBody]);
+
+  // A payment made anywhere else (phone, QR code, another browser) turns this page Paid.
+  useInvoiceWatch(invoice.id, pending, (paid) => {
+    setInvoice(paid);
+    setPay({ phase: "idle" });
+  });
+
   // ── Payment ──
   async function verify(signature: string) {
     setPay({ phase: "verifying", signature });
@@ -211,42 +261,55 @@ export function CheckoutPanel({
   }
 
   async function payNow() {
-    if (!payer || !q || !shownQuote) return;
+    if (!payer || !q || !shownQuote || !buildBody) return;
     // Never submit a quote older than the refresh interval (the timer is throttled in
     // background tabs): fetch a fresh one and let the payer review it first.
     if (Date.now() - shownQuote.fetchedAt > QUOTE_REFRESH_MS) {
       setQuoteNonce((n) => n + 1);
       return;
     }
-    setPay({ phase: "building" });
-    const build = await callApi<SwapBuildResult>("/api/swap/build", {
-      json:
-        q.kind === "swap"
-          ? { kind: "swap", invoiceId: invoice.id, payerWallet: payer, quote: q.quote, acceptHighSlippage: accepted }
-          : { kind: "direct", invoiceId: invoice.id, payerWallet: payer },
-    });
-    if (!build.ok) {
-      setPay({ phase: "error", message: failureMessage(build), signature: null });
-      if (build.error.code === "CONFLICT") setHoldingsNonce((n) => n + 1);
-      else setQuoteNonce((n) => n + 1);
-      return;
+    const ready =
+      prebuilt && prebuilt.key === buildKey && Date.now() - prebuilt.builtAt < PREBUILT_MAX_AGE_MS ? prebuilt.data : null;
+    let built: SwapBuildResult;
+    if (ready) {
+      built = ready;
+    } else {
+      setPay({ phase: "building" });
+      const inflight = inflightBuild.current?.key === buildKey ? inflightBuild.current.promise : null;
+      const build =
+        (inflight ? await inflight.catch(() => null) : null) ??
+        (await callApi<SwapBuildResult>("/api/swap/build", { json: buildBody }));
+      if (!build.ok) {
+        setPay({ phase: "error", message: failureMessage(build), signature: null });
+        if (build.error.code === "CONFLICT") setHoldingsNonce((n) => n + 1);
+        else setQuoteNonce((n) => n + 1);
+        return;
+      }
+      built = build.data;
     }
+    // One transaction is signed at most once: the next payment attempt builds afresh.
+    setPrebuilt(null);
 
     let signature: string;
     try {
       setPay({ phase: "signing" });
-      const tx = VersionedTransaction.deserialize(base64ToBytes(build.data.swapTransactionBase64));
+      const tx = VersionedTransaction.deserialize(base64ToBytes(built.swapTransactionBase64));
       signature = await sendTransaction(tx, connection, { maxRetries: 3 });
     } catch (error) {
-      console.error("[checkout] send failed", error);
+      if (/reject|cancel|denied|declined/i.test(error instanceof Error ? error.message : String(error))) {
+        console.warn("[checkout] payment declined in the wallet");
+      } else {
+        console.error("[checkout] send failed", error);
+      }
       setPay({ phase: "error", message: walletErrorMessage(error), signature: null });
+      setBuildNonce((n) => n + 1);
       return;
     }
 
     setPay({ phase: "confirming", signature });
     try {
       const res = await connection.confirmTransaction(
-        { signature, blockhash: build.data.recentBlockhash, lastValidBlockHeight: build.data.lastValidBlockHeight },
+        { signature, blockhash: built.recentBlockhash, lastValidBlockHeight: built.lastValidBlockHeight },
         "confirmed",
       );
       if (res.value.err) {
@@ -408,13 +471,7 @@ export function CheckoutPanel({
           </div>
 
           {solanaPayUrl ? (
-            <PayFromPhone
-              url={solanaPayUrl}
-              invoiceId={invoice.id}
-              amountLabel={amountLabel}
-              defaultOpen={!payer}
-              onPaid={setInvoice}
-            />
+            <PayFromPhone url={solanaPayUrl} amountLabel={amountLabel} defaultOpen={!payer} />
           ) : null}
 
           <VerifyBySignature disabled={busy} onVerify={(sig) => void verify(sig)} />

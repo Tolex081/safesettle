@@ -4,25 +4,21 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Warning } from "@/components/ui/Icon";
-import { InkLink } from "@/components/ui/InkLink";
 import { ScrollRise } from "@/components/ui/ScrollRise";
+import { WalletButton } from "@/components/wallet/WalletButton";
 import { callApi } from "@/lib/api/client";
 import { isValidSolanaAddress, shortenAddress } from "@/lib/solana/address";
 import { ReportShare } from "@/components/report/ReportShare";
 import type { WalletAuditResponse } from "@/types/report";
 import { ReportDetail, ReportSummary } from "./AuditReportView";
 import { ChannelLanes } from "./ChannelLanes";
+import { WalletOverview } from "./WalletOverview";
 
 /**
- * Public wallets anyone can audit in one click (also in the README); the last is a large
- * exchange wallet. Pills show only the address: what each holds is whatever the audit finds.
+ * A public wallet anyone can audit without connecting one (also in the README). It holds
+ * tokenized stocks and a mix of safe and risky tokens, so the audit shows every state.
  */
-const SAMPLE_WALLETS = [
-  "C8BSJt7GVYZNpkLTM9rHFzh1VQm14bYQPQFS77NSSugG",
-  "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
-  "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9",
-  "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
-] as const;
+const SAMPLE_WALLET = "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9";
 
 /** The page measure. */
 const WRAP = "mx-auto w-full max-w-[1312px] px-5 sm:px-10";
@@ -78,76 +74,83 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
     void runAudit(address);
   };
 
-  const useConnected = () => {
-    if (!connected) return;
-    setAddress(connected);
-    void runAudit(connected);
+  const auditConnected = () => {
+    if (connected) void runAudit(connected);
   };
 
-  const auditSample = (wallet: string) => {
-    setAddress(wallet);
-    void runAudit(wallet);
+  const auditSample = () => {
+    setAddress(SAMPLE_WALLET);
+    void runAudit(SAMPLE_WALLET);
   };
 
   const loading = state.phase === "loading";
+  const sampleCurrent = address.trim() === SAMPLE_WALLET;
 
   return (
     <div className={`${WRAP} pb-16 md:pb-20`}>
-      <section className="grid gap-y-8 pt-10 pb-10 md:grid-cols-12 md:items-end md:gap-x-10 md:pt-14 md:pb-12">
-        <div className="md:col-span-6">{intro}</div>
+      <section className="grid gap-y-8 pt-10 pb-10 md:grid-cols-12 md:items-start md:gap-x-10 md:pt-14 md:pb-12">
+        <div className="md:col-span-6 md:pt-6">{intro}</div>
 
-        <div className="md:col-span-6">
-          <form onSubmit={onSubmit}>
-            <label htmlFor="wallet-address" className="block text-label font-semibold text-ink-2">
-              Solana wallet address
-            </label>
-            <div className="mt-2 flex flex-col gap-3 sm:flex-row">
-              <input
-                id="wallet-address"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="Paste any Solana wallet address"
-                autoComplete="off"
-                spellCheck={false}
-                className="field min-h-13 font-mono text-ui placeholder:font-sans sm:flex-1"
-              />
-              <Button type="submit" size="lg" disabled={loading || address.trim().length === 0} arrow={!loading}>
-                {loading ? "Auditing…" : "Audit wallet"}
-              </Button>
+        <div className="space-y-6 md:col-span-6">
+          {connected ? (
+            <WalletOverview
+              wallet={connected}
+              onAudit={auditConnected}
+              auditing={state.phase === "loading" && state.address === connected}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rule p-5 md:p-6">
+              <p className="max-w-[34ch] text-ui leading-relaxed text-ink-2">
+                <span className="font-semibold text-ink">Connect your wallet</span> to see what it holds, then audit it in
+                one click.
+              </p>
+              <WalletButton />
             </div>
-          </form>
+          )}
 
-          <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-small empty:hidden">
-            {connected && connected !== address ? (
-              <InkLink onClick={useConnected} disabled={loading}>
-                Audit my connected wallet
-              </InkLink>
-            ) : null}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Sample wallets">
-            <span className="mr-1 text-label text-ink-3">Try a sample wallet:</span>
-            {SAMPLE_WALLETS.map((wallet) => {
-              const current = address.trim() === wallet;
-              return (
-                <button
-                  key={wallet}
-                  type="button"
-                  onClick={() => auditSample(wallet)}
-                  disabled={loading}
-                  aria-pressed={current}
-                  aria-label={`Audit sample wallet ${wallet}`}
-                  title={wallet}
-                  className={`h-8 cursor-pointer rounded-full border px-3 font-mono text-label transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-60 ${
-                    current
-                      ? "border-ink bg-ink text-paper"
-                      : "border-rule-strong bg-paper text-ink-2 hover:border-ink hover:text-ink"
-                  }`}
+          <div>
+            <form onSubmit={onSubmit}>
+              <label htmlFor="wallet-address" className="block text-label font-semibold text-ink-2">
+                {connected ? "Or audit any other Solana address" : "Or paste any Solana wallet address"}
+              </label>
+              <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+                <input
+                  id="wallet-address"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Paste any Solana wallet address"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="field min-h-12 font-mono text-ui placeholder:font-sans sm:flex-1"
+                />
+                <Button
+                  type="submit"
+                  kind={connected ? "quiet" : "primary"}
+                  disabled={loading || address.trim().length === 0}
+                  arrow={!loading}
                 >
-                  {shortenAddress(wallet, 4)}
-                </button>
-              );
-            })}
+                  {loading && state.address !== connected ? "Auditing…" : "Audit wallet"}
+                </Button>
+              </div>
+            </form>
+
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-label text-ink-3">
+              No wallet handy?
+              <button
+                type="button"
+                onClick={auditSample}
+                disabled={loading}
+                aria-pressed={sampleCurrent}
+                title={SAMPLE_WALLET}
+                className={`h-8 cursor-pointer rounded-full border px-3 font-mono text-label transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-60 ${
+                  sampleCurrent
+                    ? "border-ink bg-ink text-paper"
+                    : "border-rule-strong bg-paper text-ink-2 hover:border-ink hover:text-ink"
+                }`}
+              >
+                Try a sample wallet ({shortenAddress(SAMPLE_WALLET, 4)})
+              </button>
+            </p>
           </div>
         </div>
       </section>

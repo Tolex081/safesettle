@@ -2,6 +2,8 @@
 
 export const API_ERROR_CODES = [
   "INVALID_REQUEST",
+  /** No valid wallet sign-in: sign in again with the wallet. */
+  "UNAUTHORIZED",
   "NOT_FOUND",
   /** The resource exists but its state forbids the action (e.g. paying a PAID invoice). */
   "CONFLICT",
