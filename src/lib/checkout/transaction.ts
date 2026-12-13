@@ -112,6 +112,8 @@ export interface ComposeParams {
   /** CU limit used if simulation is unavailable. */
   fallbackComputeUnits: number;
   priorityFee: PriorityFee;
+  /** A blockhash request started earlier, so it can run alongside other lookups. */
+  blockhash?: Promise<{ blockhash: string; lastValidBlockHeight: number }>;
 }
 
 export interface ComposedTransaction {
@@ -146,7 +148,7 @@ function microLamportsFor(fee: PriorityFee, computeUnits: number): number {
  */
 export async function composeTransaction(params: ComposeParams): Promise<ComposedTransaction> {
   const { connection } = params;
-  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  const { blockhash, lastValidBlockHeight } = await (params.blockhash ?? connection.getLatestBlockhash("confirmed"));
 
   let computeUnits = Math.min(MAX_COMPUTE_UNITS, params.fallbackComputeUnits);
   const probe = compile(params, blockhash, MAX_COMPUTE_UNITS, microLamportsFor(params.priorityFee, MAX_COMPUTE_UNITS));

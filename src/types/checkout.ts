@@ -39,6 +39,8 @@ export const CheckoutHoldingsQuerySchema = z.object({
   wallet: SolanaAddressSchema,
   /** A mint to load ahead of the rest (the convert page's token), so caps never hide it. */
   mint: SolanaAddressSchema.optional(),
+  /** "1": list the whole SOL balance, not just what is spendable after the fee reserve. */
+  full: z.literal("1").optional(),
 });
 
 export const CheckoutHoldingsResultSchema = z.object({

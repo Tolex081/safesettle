@@ -1,8 +1,8 @@
 import "server-only";
-import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { InvoiceIdSchema, PaymentInvoiceSchema, type PaymentInvoice, type PaymentReceipt } from "@/types/invoice";
-import { InvoiceConflictError, type InvoiceStore } from "./store";
+import { InvoiceConflictError, type InvoiceStore, type WalletInvoices } from "./store";
 
 /**
  * One JSON file per invoice under `<project>/.data/invoices/` (gitignored).
@@ -80,5 +80,21 @@ export class FileInvoiceStore implements InvoiceStore {
       await this.write(paid);
       return paid;
     });
+  }
+
+  /** Reads every invoice: fine for the local development store, which holds a handful. */
+  async listByWallet(wallet: string, limit: number): Promise<WalletInvoices> {
+    const files = await readdir(this.dir).catch(() => [] as string[]);
+    const all: PaymentInvoice[] = [];
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      const invoice = await this.get(file.slice(0, -".json".length)).catch(() => null);
+      if (invoice) all.push(invoice);
+    }
+    const newest = (a: PaymentInvoice, b: PaymentInvoice) => b.createdAt.localeCompare(a.createdAt);
+    return {
+      created: all.filter((i) => i.merchantWallet === wallet).sort(newest).slice(0, limit),
+      paid: all.filter((i) => i.receipt?.payerWallet === wallet).sort(newest).slice(0, limit),
+    };
   }
 }

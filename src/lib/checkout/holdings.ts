@@ -119,14 +119,23 @@ function toCheckoutToken(pos: RawPosition, market: TokenMarketData | undefined, 
 /**
  * What the payer can spend: native SOL (minus a fee reserve) and every non-zero ATA,
  * read live from Solana RPC. CoinGecko market data (names, logos, prices, liquidity)
- * is best-effort and only adds detail.
+ * is best-effort and only adds detail. With `fullBalance` the whole SOL balance is
+ * listed instead, for a plain balance overview.
  */
-export async function getCheckoutHoldings(wallet: string, priorityMint?: string): Promise<CheckoutHoldingsResult> {
+export async function getCheckoutHoldings(
+  wallet: string,
+  priorityMint?: string,
+  { fullBalance = false }: { fullBalance?: boolean } = {},
+): Promise<CheckoutHoldingsResult> {
   const owner = new PublicKey(wallet);
   const warnings: string[] = [];
   const { lamports, positions } = await readPositions(owner);
 
-  const spendableLamports = lamports > SOL_FEE_RESERVE_LAMPORTS ? lamports - SOL_FEE_RESERVE_LAMPORTS : 0n;
+  const spendableLamports = fullBalance
+    ? lamports
+    : lamports > SOL_FEE_RESERVE_LAMPORTS
+      ? lamports - SOL_FEE_RESERVE_LAMPORTS
+      : 0n;
   // Values are unknown until market data arrives, so keep USDC/USDT/base assets in the
   // lookup set first; spam-heavy wallets would otherwise crowd them out.
   const rank = (mint: string) => (mint === priorityMint ? 2 : knownTokenLabel(mint) !== null ? 1 : 0);

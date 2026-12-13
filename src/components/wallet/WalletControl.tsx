@@ -4,6 +4,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useWalletSignIn } from "@/components/providers/WalletContextProvider";
 import { Button } from "@/components/ui/Button";
 import { INK } from "@/lib/theme";
 
@@ -25,6 +26,7 @@ function shortKey(base58: string): string {
 export function WalletControl() {
   const { wallet, publicKey, connected, connecting, connect, disconnect } = useWallet();
   const { setVisible } = useWalletModal();
+  const signIn = useWalletSignIn();
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -59,6 +61,19 @@ export function WalletControl() {
       >
         {label}
       </Button>
+    );
+  }
+
+  if (signIn.status === "signing") {
+    return (
+      <div className="flex items-center gap-2">
+        <Button size="sm" disabled>
+          Sign in with your wallet…
+        </Button>
+        <Button kind="quiet" size="sm" onClick={() => disconnect().catch(() => undefined)}>
+          Cancel
+        </Button>
+      </div>
     );
   }
 

@@ -15,6 +15,16 @@ export interface InvoiceStore {
    * callers compare `settlementSignature` to tell the two apart.
    */
   markPaid(id: string, settlementSignature: string, receipt: PaymentReceipt | null): Promise<PaymentInvoice | null>;
+  /**
+   * A wallet's invoices, newest first: those it created (as the merchant) and those it
+   * paid (as the payer on a verified receipt), up to `limit` of each.
+   */
+  listByWallet(wallet: string, limit: number): Promise<WalletInvoices>;
+}
+
+export interface WalletInvoices {
+  created: PaymentInvoice[];
+  paid: PaymentInvoice[];
 }
 
 export class InvoiceConflictError extends Error {

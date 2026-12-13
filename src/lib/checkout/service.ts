@@ -165,6 +165,11 @@ async function directPriorityMicroLamports(accounts: PublicKey[]): Promise<numbe
   }
 }
 
+/**
+ * Builds the payment transaction. Every lookup that does not depend on another runs at
+ * the same time (RPC, CoinGecko, Jupiter, Redis): run one after another they added up to
+ * several seconds before the wallet could open.
+ */
 export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<SwapBuildResult> {
   const invoice = await loadPayableInvoice(req.invoiceId, req.payerWallet);
   const connection = getConnection();
@@ -174,33 +179,41 @@ export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<
   const merchantAta = new PublicKey(invoice.merchantUsdcAta);
   const amountRaw = usdcToBaseUnits(invoice.amountUsdc);
   const memo = memoInstruction(invoiceMemo(invoice.id), payer);
+  const blockhash = connection.getLatestBlockhash("confirmed");
+  // Settled even if an earlier step throws, so it never becomes an unhandled rejection.
+  blockhash.catch(() => undefined);
 
   // Jupiter assumes destinationTokenAccount exists, so create it first when it doesn't.
-  const merchantAtaExists = await accountExists(connection, merchantAta);
-  const createAta = merchantAtaExists
-    ? []
-    : [createMerchantAtaInstruction({ payer, merchantAta, merchantWallet, usdcMint })];
+  const createAtaFor = (exists: boolean) =>
+    exists ? [] : [createMerchantAtaInstruction({ payer, merchantAta, merchantWallet, usdcMint })];
 
   if (req.kind === "direct") {
     const payerAta = deriveUsdcAta(payer);
-    const balance = await connection.getTokenAccountBalance(payerAta).catch(() => null);
+    const [merchantAtaExists, balance, microLamports] = await Promise.all([
+      accountExists(connection, merchantAta),
+      connection.getTokenAccountBalance(payerAta).catch(() => null),
+      directPriorityMicroLamports([merchantAta, payerAta]),
+    ]);
     if (!balance) throw new CheckoutError("INVALID_REQUEST", "This wallet has no USDC account to pay from.");
     if (BigInt(balance.value.amount) < amountRaw) {
       throw new CheckoutError("INVALID_REQUEST", `This wallet holds ${balance.value.uiAmountString ?? "0"} USDC, less than the ${invoice.amountUsdc} invoiced.`);
     }
 
-    const tx = await composeTransaction({
-      connection,
-      payer,
-      instructions: [
-        ...createAta,
-        createTransferCheckedInstruction(payerAta, usdcMint, merchantAta, payer, amountRaw, USDC_DECIMALS, [], USDC_TOKEN_PROGRAM_ID),
-        memo,
-      ],
-      fallbackComputeUnits: CU_TRANSFER + CU_MEMO + (merchantAtaExists ? 0 : CU_CREATE_ATA) + 10_000,
-      priorityFee: { kind: "microLamports", value: await directPriorityMicroLamports([merchantAta, payerAta]) },
-    });
-    await recordCheckoutSafety(invoice.id, { kind: "direct", inputMint: usdcMint.toBase58() });
+    const [tx] = await Promise.all([
+      composeTransaction({
+        connection,
+        payer,
+        instructions: [
+          ...createAtaFor(merchantAtaExists),
+          createTransferCheckedInstruction(payerAta, usdcMint, merchantAta, payer, amountRaw, USDC_DECIMALS, [], USDC_TOKEN_PROGRAM_ID),
+          memo,
+        ],
+        fallbackComputeUnits: CU_TRANSFER + CU_MEMO + (merchantAtaExists ? 0 : CU_CREATE_ATA) + 10_000,
+        priorityFee: { kind: "microLamports", value: microLamports },
+        blockhash,
+      }),
+      recordCheckoutSafety(invoice.id, { kind: "direct", inputMint: usdcMint.toBase58() }),
+    ]);
     return {
       invoiceId: invoice.id,
       kind: "direct",
@@ -217,27 +230,9 @@ export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<
     throw new CheckoutError("INVALID_REQUEST", "Pay with USDC directly — no swap needed.");
   }
 
-  // A quote is a price at one slot. Refuse one that is far older than the 30s refresh,
-  // so a stale tab cannot build a payment on a price the payer never saw updated.
-  if (quote.contextSlot !== undefined) {
-    const slot = await connection.getSlot("confirmed").catch(() => null);
-    if (slot !== null && slot - quote.contextSlot > MAX_QUOTE_AGE_SLOTS) {
-      throw new CheckoutError("INVALID_REQUEST", "This quote has expired. Refresh the quote and try again.");
-    }
-  }
-
-  // Re-score server-side: the client's view of safety is never trusted.
-  const safety = await assessCheckoutToken(quote.inputMint, priceImpactPercent(quote));
-  if (!isCheckoutEligible(safety.status)) {
-    throw new CheckoutError("UNSAFE_TOKEN", "This token is too risky or illiquid to pay with.", safety.reasons.map((message) => ({ path: "safety", message })));
-  }
-  if (safety.status === "HIGH_SLIPPAGE" && !req.acceptHighSlippage) {
-    throw new CheckoutError("UNSAFE_TOKEN", "This token needs your explicit confirmation of the slippage risk before paying.", [
-      { path: "acceptHighSlippage", message: "Must be true for HIGH_SLIPPAGE tokens" },
-    ]);
-  }
-
-  const ixs = await getSwapInstructions({
+  // The checks and the swap instructions are independent, so they are fetched together;
+  // the instructions are only used once every check has passed.
+  const swapInstructions = getSwapInstructions({
     userPublicKey: payer.toBase58(),
     quoteResponse: quote,
     destinationTokenAccount: merchantAta.toBase58(),
@@ -247,16 +242,40 @@ export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<
       priorityLevelWithMaxLamports: { maxLamports: CHECKOUT_MAX_PRIORITY_FEE_LAMPORTS, priorityLevel: CHECKOUT_PRIORITY_LEVEL },
     },
   });
+  swapInstructions.catch(() => undefined);
 
+  const [merchantAtaExists, slot, safety] = await Promise.all([
+    accountExists(connection, merchantAta),
+    quote.contextSlot !== undefined ? connection.getSlot("confirmed").catch(() => null) : Promise.resolve(null),
+    // Re-score server-side: the client's view of safety is never trusted.
+    assessCheckoutToken(quote.inputMint, priceImpactPercent(quote)),
+  ]);
+
+  // A quote is a price at one slot. Refuse one that is far older than the 30s refresh,
+  // so a stale tab cannot build a payment on a price the payer never saw updated.
+  if (quote.contextSlot !== undefined && slot !== null && slot - quote.contextSlot > MAX_QUOTE_AGE_SLOTS) {
+    throw new CheckoutError("INVALID_REQUEST", "This quote has expired. Refresh the quote and try again.");
+  }
+  if (!isCheckoutEligible(safety.status)) {
+    throw new CheckoutError("UNSAFE_TOKEN", "This token is too risky or illiquid to pay with.", safety.reasons.map((message) => ({ path: "safety", message })));
+  }
+  if (safety.status === "HIGH_SLIPPAGE" && !req.acceptHighSlippage) {
+    throw new CheckoutError("UNSAFE_TOKEN", "This token needs your explicit confirmation of the slippage risk before paying.", [
+      { path: "acceptHighSlippage", message: "Must be true for HIGH_SLIPPAGE tokens" },
+    ]);
+  }
+
+  const ixs = await swapInstructions;
   const lookupTables = await loadLookupTables(connection, ixs.addressLookupTableAddresses);
   const jupiterPrice = readComputeUnitPrice(ixs.computeBudgetInstructions);
 
-  const tx = await composeTransaction({
+  const composed = composeTransaction({
     connection,
     payer,
+    blockhash,
     // Jupiter's compute-budget instructions are replaced: we re-size for the extra instructions.
     instructions: [
-      ...createAta,
+      ...createAtaFor(merchantAtaExists),
       ...ixs.setupInstructions.map(toInstruction),
       toInstruction(ixs.swapInstruction),
       ...(ixs.cleanupInstruction ? [toInstruction(ixs.cleanupInstruction)] : []),
@@ -271,13 +290,16 @@ export async function buildInvoicePayment(req: ParsedSwapBuildRequest): Promise<
         : { kind: "microLamports", value: jupiterPrice ?? DIRECT_DEFAULT_MICROLAMPORTS },
   });
 
-  // For the receipt: the token, its quoted price impact and the figures it was scored on.
-  await recordCheckoutSafety(invoice.id, {
-    kind: "swap",
-    inputMint: quote.inputMint,
-    priceImpactPct: priceImpactPercent(quote),
-    safety,
-  });
+  const [tx] = await Promise.all([
+    composed,
+    // For the receipt: the token, its quoted price impact and the figures it was scored on.
+    recordCheckoutSafety(invoice.id, {
+      kind: "swap",
+      inputMint: quote.inputMint,
+      priceImpactPct: priceImpactPercent(quote),
+      safety,
+    }),
+  ]);
 
   return {
     invoiceId: invoice.id,
@@ -349,12 +371,18 @@ async function settle(
 
 /** Recent transactions carrying the invoice's reference key that are checked per poll. */
 const DETECT_LOOKBACK = 10;
+/** Recent transactions on the merchant's USDC account scanned for this invoice's memo. */
+const DETECT_MERCHANT_LOOKBACK = 25;
 
 /**
- * Finds a payment made by scanning the invoice's Solana Pay QR code: lists transactions
- * that carry its reference key and settles the first one that passes the same checks as
- * a confirmed checkout payment. Transactions that fail the checks are skipped, not fatal:
- * anyone can attach a reference key to an unrelated transfer.
+ * Finds a payment the page did not send itself and settles it, so the invoice turns Paid
+ * wherever it was paid from. Two places are searched:
+ *  - transactions carrying the invoice's Solana Pay reference key (a scanned QR code);
+ *  - recent transactions on the merchant's USDC account whose memo names this invoice: a
+ *    payment made through the checkout in another browser or on a phone, which has no
+ *    reference key. The memo is listed with each signature, so only matches are fetched.
+ * Every candidate passes the same checks as a confirmed checkout payment. Failures are
+ * skipped, not fatal: anyone can attach a reference key or memo to an unrelated transfer.
  */
 export async function detectInvoicePayment(invoiceId: string): Promise<ConfirmPaymentResult> {
   const invoice = await loadInvoice(invoiceId);
@@ -362,16 +390,27 @@ export async function detectInvoicePayment(invoiceId: string): Promise<ConfirmPa
 
   const connection = getConnection("confirmed");
   const usdcMint = getUsdcMint().toBase58();
-  const signatures = await connection.getSignaturesForAddress(
-    invoiceReference(invoice.id),
-    { limit: DETECT_LOOKBACK },
-    "confirmed",
-  );
-  // Oldest first, so the transaction that paid first settles the invoice.
-  for (const entry of [...signatures].reverse()) {
-    if (entry.err) continue;
-    const outcome = await fetchAndVerifyPayment(connection, entry.signature, invoice, usdcMint);
-    if (outcome.kind === "verified") return settle(invoice, entry.signature, outcome);
+  const memo = invoiceMemo(invoice.id);
+  const [byReference, byMerchant] = await Promise.all([
+    connection.getSignaturesForAddress(invoiceReference(invoice.id), { limit: DETECT_LOOKBACK }, "confirmed"),
+    connection
+      .getSignaturesForAddress(new PublicKey(invoice.merchantUsdcAta), { limit: DETECT_MERCHANT_LOOKBACK }, "confirmed")
+      .catch((error: unknown) => {
+        console.warn("[detect] merchant account lookup failed", error instanceof Error ? error.message : error);
+        return [];
+      }),
+  ]);
+
+  const candidates = new Map<string, number>();
+  for (const entry of byReference) if (!entry.err) candidates.set(entry.signature, entry.slot);
+  for (const entry of byMerchant) {
+    if (!entry.err && entry.memo?.includes(memo)) candidates.set(entry.signature, entry.slot);
   }
-  return { state: "PENDING", invoice, reason: "No payment from the QR code yet." };
+  // Oldest first, so the transaction that paid first settles the invoice.
+  const ordered = [...candidates].sort((a, b) => a[1] - b[1]).map(([signature]) => signature);
+  for (const signature of ordered) {
+    const outcome = await fetchAndVerifyPayment(connection, signature, invoice, usdcMint);
+    if (outcome.kind === "verified") return settle(invoice, signature, outcome);
+  }
+  return { state: "PENDING", invoice, reason: "No payment yet." };
 }

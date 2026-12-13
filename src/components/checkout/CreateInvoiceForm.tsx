@@ -10,6 +10,7 @@ import { callApi } from "@/lib/api/client";
 import { formatUsdcAmount } from "@/lib/format";
 import { isOnCurveAddress, shortenAddress } from "@/lib/solana/address";
 import { usdcInWords } from "@/lib/words";
+import { useInvoiceWatch } from "./useInvoiceWatch";
 import { INVOICE_MEMO_MAX_LENGTH, USDC_AMOUNT_REGEX, type PaymentInvoice } from "@/types/invoice";
 
 type FormState =
@@ -117,6 +118,13 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
   const [memo, setMemo] = useState("");
   const [state, setState] = useState<FormState>({ phase: "editing", error: null });
   const [copied, setCopied] = useState(false);
+  const [paidId, setPaidId] = useState<string | null>(null);
+
+  // The merchant sees the invoice turn Paid here, however the client pays.
+  const createdId = state.phase === "created" ? state.invoice.id : null;
+  useInvoiceWatch(createdId ?? "", createdId !== null && paidId !== createdId, (paid) => {
+    if (paid.status === "PAID") setPaidId(paid.id);
+  });
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -157,10 +165,22 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
     const words = usdcInWords(invoice.amountUsdc);
     return frame(
       <section aria-live="polite">
-        <p className="inline-flex h-7 items-center gap-2 rounded-[4px] bg-plate-safe px-2.5 text-small font-semibold text-on-plate-safe">
-          <Check size={14} />
-          Invoice created
-        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="inline-flex h-7 items-center gap-2 rounded-[4px] bg-plate-safe px-2.5 text-small font-semibold text-on-plate-safe">
+            <Check size={14} />
+            {paidId === invoice.id ? "Paid" : "Invoice created"}
+          </p>
+          {paidId === invoice.id ? (
+            <InkLink href={`/receipt/${invoice.id}`} tone="ink" className="text-small font-medium">
+              View receipt
+            </InkLink>
+          ) : (
+            <span className="inline-flex items-center gap-2 text-small text-ink-3">
+              <span aria-hidden className="hall-pulse size-1.5 rounded-full bg-accent" />
+              Waiting for payment. This page updates when your client pays.
+            </span>
+          )}
+        </div>
         <p className="figures sign mt-5 text-[clamp(2.75rem,5vw,3.75rem)] leading-none">
           {formatUsdcAmount(invoice.amountUsdc)}{" "}
           <span className="text-[0.4em] font-semibold tracking-normal text-ink-2">USDC</span>

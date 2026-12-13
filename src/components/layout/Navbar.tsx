@@ -31,11 +31,12 @@ const NAV_LINKS = [
   { href: "/", label: "Audit" },
   { href: "/convert", label: "Convert" },
   { href: "/invoice/new", label: "Create invoice" },
+  { href: "/activity", label: "History" },
 ] as const;
 
 function NavLinks({ pathname }: { pathname: string | null }) {
   return (
-    <ul className="flex items-center gap-7 text-ui font-medium">
+    <ul className="flex items-center gap-5 whitespace-nowrap text-ui font-medium md:gap-7">
       {NAV_LINKS.map(({ href, label }) => {
         const active = pathname === href;
         return (
@@ -83,11 +84,11 @@ export function Navbar() {
           <ThemeToggle />
           <WalletButton />
         </div>
-        <div className="col-span-2 flex h-11 items-center justify-between border-t border-rule md:hidden">
+        {/* Phones: the links get the whole row (the network badge shows from md up). */}
+        <div className="col-span-2 -mx-5 flex h-11 items-center overflow-x-auto border-t border-rule px-5 md:hidden">
           <Suspense fallback={<NavLinks pathname={null} />}>
             <ActiveNavLinks />
           </Suspense>
-          <NetworkBadge className="inline-flex" />
         </div>
       </nav>
       <div aria-hidden className="brand-rule" />
