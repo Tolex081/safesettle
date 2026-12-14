@@ -1,6 +1,6 @@
 "use client";
 
-import { useWallet } from "@solana/wallet-adapter-react";
+import { useSignedInWallet } from "@/components/providers/WalletContextProvider";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Warning } from "@/components/ui/Icon";
@@ -35,8 +35,7 @@ type AuditState =
  * and the diagnosis, losses and full holdings table.
  */
 export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
-  const { publicKey } = useWallet();
-  const connected = publicKey?.toBase58() ?? null;
+  const { address: connected, waiting: signingIn } = useSignedInWallet();
 
   const [address, setAddress] = useState("");
   const [state, setState] = useState<AuditState>({ phase: "idle" });
@@ -100,10 +99,17 @@ export function WalletAuditPanel({ intro }: { intro: ReactNode }) {
             />
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rule p-5 md:p-6">
-              <p className="max-w-[34ch] text-ui leading-relaxed text-ink-2">
-                <span className="font-semibold text-ink">Connect your wallet</span> to see what it holds, then audit it in
-                one click.
-              </p>
+              {signingIn ? (
+                <p className="max-w-[34ch] text-ui leading-relaxed text-ink-2">
+                  <span className="font-semibold text-ink">Approve the sign-in in your wallet</span> to see what it holds.
+                  Signing is free and sends no transaction.
+                </p>
+              ) : (
+                <p className="max-w-[34ch] text-ui leading-relaxed text-ink-2">
+                  <span className="font-semibold text-ink">Connect your wallet</span> to see what it holds, then audit it
+                  in one click.
+                </p>
+              )}
               <WalletButton />
             </div>
           )}

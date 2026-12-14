@@ -47,6 +47,18 @@ export function useWalletSignIn(): WalletSignInState {
   return useContext(WalletSignInContext);
 }
 
+/**
+ * The connected wallet, but only once it has signed in: its balances and tokens stay
+ * hidden until then. A wallet that cannot sign messages ("unsupported") counts as ready,
+ * since connecting is all it can do. `waiting` is true while a connected wallet has not
+ * signed in yet, so a page can ask for the sign-in instead of a connection.
+ */
+export function useSignedInWallet(): { address: string | null; waiting: boolean } {
+  const { address, status } = useWalletSignIn();
+  const ready = status === "signed-in" || status === "unsupported";
+  return { address: ready ? address : null, waiting: address !== null && !ready };
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
