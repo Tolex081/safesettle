@@ -31,7 +31,11 @@ On the live app, or locally after the setup below:
 5. **Keep the receipt.** A paid invoice shows a **Verified Safe Receipt**, also at `/receipt/<invoiceId>`. It lists the USDC the merchant received, the recipient, the token and amount the payer spent and its USD value (from CoinGecko), and that token's safety tier, quoted price impact, pool liquidity and top-10 holder share. The safety figures are recorded by the server from the live quote it built the payment on; if the payment was made elsewhere, they are read from CoinGecko when it is verified and labelled so. It also shows the network fee and a Solscan link. **Copy receipt summary** copies a plain-text proof; **Copy receipt link** shares the page. It can be printed or saved as a PDF.
 6. **Convert a risky token to USDC.** From an audit, press **Convert to Safe USDC** on a holding, or open `/convert`. Connect the wallet that holds the token, choose 25%, 50% or all of it and a slippage limit. A live Jupiter *exact-in* quote shows the USDC you receive, the minimum after slippage, the price impact, how far that is from the CoinGecko value, and the token's safety rating. Anything short of *Safe* needs an explicit confirmation, and quotes that move the price more than 15% are refused. The USDC lands in your own wallet.
 
-7. **See your history.** **History** (`/activity`) lists, for your signed-in wallet, the invoices you created (paid or waiting, with their links and receipts), the invoices you paid, and your recent Solana transactions described by what they did, such as *Swapped 0.0175 SOL for 1 USDC*, each with a Solscan link.
+7. **See your history.** **History** (`/activity`) lists, for your signed-in wallet, the invoices you created (paid or waiting, with their links and receipts), the invoices you paid, and your recent Solana transactions described by what they did, such as *Swapped 0.0175 SOL for 1 USDC*, each with a Solscan link. Below it, **Agent activity** lists every call AI agents made to SafeSettle's MCP server (step 9): whether a guardrail allowed or blocked it, and why.
+8. **Sell in a shop (`/pos`).** Open **POS** on a phone or a Solana Seeker. The first time, enter the business name and the receiving wallet (or tap *Use my connected wallet*); this stays on the device. Key in a price on the keypad, in USDC or in USD, EUR, GBP, NGN, KES, ZAR or GHS. For other currencies the screen shows the USDC it converts to, at CoinGecko's live rate refreshed every 30 seconds. Tap **Charge**: the customer scans a **Solana Pay QR code** for the exact USDC, or switches to **Pay with any token** to scan the checkout link and pay with SOL, a memecoin or a tokenized stock. The terminal watches Solana and, once the payment is verified, chimes, vibrates and shows a large **Paid** screen with the token the customer spent and a Solscan link.
+9. **Let an AI agent pay or invoice (MCP).** Add `https://safesettle-chi.vercel.app/api/mcp` to any MCP client as a remote (Streamable HTTP) server. The agent can audit a token, create a guarded invoice, and build an exact-out payment that its own wallet signs; SafeSettle never holds a key. Tokens rated *Risky / illiquid*, or whose deepest pool holds under $10,000, are refused before any quote, as is any amount over the agent's stated budget or 1,000 USDC. See [AI agents (MCP)](#ai-agents-mcp).
+
+**On a phone.** In Chrome on Android, including a Solana Seeker, **Select Wallet** lists **Mobile Wallet Adapter** first. It opens the installed wallet app (Phantom, Solflare, or Seed Vault Wallet on a Seeker, whose keys stay in the Seed Vault) to approve the connection under SafeSettle's name and icon.
 
 **Wallet sign-in.** Each new connection asks the wallet to sign a free message (no transaction). Refusing disconnects the wallet. Balances and tokens on the audit, payment and convert pages load only after the wallet has signed in. The connection ends after 30 minutes without activity, and after a disconnect the next connection asks again. The server checks the signature before it lists a wallet's invoices.
 
@@ -48,15 +52,19 @@ Coingecko is the data source for every price, PnL, liquidity and risk figure in 
 | `GET /onchain/wallets/{wallet}/balances` | The wallet's holdings and their USD value (audit) |
 | `GET /onchain/wallets/{wallet}/pnl` | Realised and unrealised PnL, per token and in total, which feeds "Explain my loss" |
 | `GET /onchain/networks/solana/tokens/multi/{mints}` | Price, 24h change and the deepest pool's liquidity for each token (audit and checkout) |
-| `GET /onchain/networks/solana/tokens/{mint}/info` | Holder concentration (top-10 share) and token details for the risk score |
+| `GET /onchain/networks/solana/tokens/{mint}/info` | Holder concentration (top-10 share), honeypot flag, GeckoTerminal trust score (`gt_score`) and token details for the risk score |
+| `GET /onchain/networks/solana/tokens/{mint}/pools` | Every GeckoTerminal pool for the token: the deepest pool against the $10,000 floor, and the price spread across pools (checkout, POS and agent payments) |
+| `GET /onchain/networks/solana/pools/{address}` | One pool's reserve and prices, for the MCP audit tool's `poolAddress` option |
 | `GET /news?coin_id=…` | Recent headlines for the biggest losers, quoted in their loss explanation |
 | `GET /simple/price?ids=usd-coin&vs_currencies=…` | The price of 1 USDC in EUR, GBP, NGN, KES, ZAR and GHS, for invoices priced in those currencies |
 
 The risk scorer ([src/lib/risk/scorer.ts](src/lib/risk/scorer.ts)) turns this data into the three spendability states:
 
-- **Risky / illiquid:** the deepest pool holds less than $10k, or the top 10 holders own more than 85% of supply, or the swap's price impact is above 5%.
-- **High slippage:** the deepest pool holds less than $100k, or the top 10 holders own more than 50%, or the price impact is above 1%.
+- **Risky / illiquid:** the deepest pool holds less than $10k, or the top 10 holders own more than 85% of supply, or the token's price differs by more than 10% between its liquid pools, or the swap's price impact is above 5%.
+- **High slippage:** the deepest pool holds less than $100k, or the top 10 holders own more than 50%, or pool prices differ by more than 2%, or the price impact is above 1%.
 - **Safe:** none of the above.
+
+**Pool liquidity check ([src/lib/risk/liquidity.ts](src/lib/risk/liquidity.ts)).** At checkout SafeSettle reads all of the token's GeckoTerminal pools. It uses the deepest *single* pool, not the sum, because many thin pools cannot absorb one payment. It then compares the token's price across the pools above the $10,000 floor: a wide spread means one pool is stale, being drained or manipulated, so a quote routed through it is not the market price. The quote card shows the deepest pool and its DEX, whether it clears the floor, how many pools were checked and the spread. If the CoinGecko API cannot answer (no key, plan limit, rate limit or outage), the same pool data is read from the public GeckoTerminal API and labelled as such.
 
 Missing data is never read as safe: no price or no pool data makes a token *Risky / illiquid*, and when holder data could not be fetched the token is labelled "holder concentration unknown" so its rating visibly rests on liquidity alone.
 
@@ -73,6 +81,8 @@ Following the [Coingecko attribution guide](https://brand.coingecko.com/resource
 ## How Solana is used
 
 - **Wallets:** Solana Wallet Adapter supports Phantom, Solflare and any Wallet Standard wallet. The connected wallet can be audited in one click.
+- **Solana Mobile (Seeker):** on Android, the [Mobile Wallet Adapter 2.0](https://docs.solanamobile.com) ([src/lib/wallet/mobile.ts](src/lib/wallet/mobile.ts)) connects to the installed wallet app, including Seed Vault Wallet on a Seeker, with SafeSettle's app identity and the mainnet chain. Authorizations are cached, so reconnecting does not ask again.
+- **Agent payments (MCP):** `pay_invoice_exact_out` returns the same exact-out versioned transaction the web checkout builds, unsigned, for the agent's own wallet to sign and send; `confirm_invoice_payment` then runs the on-chain verification below.
 - **Wallet sign-in:** each connection signs a free message (no transaction). The server checks that signature ([src/lib/wallet/verify-signin.ts](src/lib/wallet/verify-signin.ts)) before it returns a wallet's invoices and history.
 - **History:** [src/lib/history/activity.ts](src/lib/history/activity.ts) reads the wallet's recent transactions from the Solana RPC and describes each one (swap, transfer, SafeSettle invoice payment) with a Solscan link.
 - **Exact-out payments:** the checkout asks the Jupiter Swap API for an *exact-out* quote and swap instructions (input: the payer's token; output: the exact invoice amount of USDC). It then builds **one versioned transaction** ([src/lib/checkout/transaction.ts](src/lib/checkout/transaction.ts)) that:
@@ -85,9 +95,31 @@ Following the [Coingecko attribution guide](https://brand.coingecko.com/resource
 - **Convert to Safe USDC:** [src/lib/convert/service.ts](src/lib/convert/service.ts) asks Jupiter for an *exact-in* quote (sell exactly this much) and builds one versioned transaction. If needed, it first opens the owner's own USDC account, then swaps into it. The owner signs; SafeSettle never holds funds.
 - **Solana Pay:** each invoice also has a [Solana Pay](https://docs.solanapay.com/spec) transfer request ([src/lib/checkout/solana-pay.ts](src/lib/checkout/solana-pay.ts)). It asks for the exact USDC amount, includes the same invoice memo, and adds a reference key derived from the invoice ID. While the QR code is open, the page polls `/api/invoice/detect`. That endpoint finds transactions carrying the reference key and runs the same verification on them. If a wallet sends the QR payment as a plain transfer without the memo or reference key, it falls back to a memo-less transfer of exactly the invoice amount into the merchant's USDC account, made after the invoice was created. That transfer goes to the newest unpaid invoice of that amount, and a one-time claim on its signature stops one transfer from settling two invoices.
 
+## AI agents (MCP)
+
+`POST /api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server: stateless Streamable HTTP, JSON-RPC 2.0, protocol versions 2025-06-18, 2025-03-26 and 2024-11-05 ([src/lib/mcp](src/lib/mcp)). For a client that only speaks stdio:
+
+```json
+{
+  "mcpServers": {
+    "safesettle": { "command": "npx", "args": ["-y", "mcp-remote", "https://safesettle-chi.vercel.app/api/mcp"] }
+  }
+}
+```
+
+| Tool | What it does |
+| --- | --- |
+| `audit_solana_token` | Rates a mint *Safe*, *High slippage* or *Risky / illiquid* with reasons: CoinGecko price, GeckoTerminal trust score, top-10 holders, honeypot flag, deepest pool against the $10,000 floor and the price spread across pools. Read-only. |
+| `create_guarded_invoice` | Creates an invoice in USDC or a local currency. Refused if the USDC amount is over `budgetUsdc` or 1,000 USDC. Returns the checkout link and Solana Pay URL. |
+| `pay_invoice_exact_out` | Audits the token first, then quotes and builds the unsigned exact-out transaction. Refused for *Risky / illiquid* tokens, a deepest pool under $10,000 or one that cannot be verified, an amount over budget, slippage above 2%, or *High slippage* without `acceptHighSlippage`. |
+| `confirm_invoice_payment` | Verifies the sent transaction on-chain (memo, mint, owner, amount) and marks the invoice Paid. |
+| `get_invoice_status` | Returns an invoice's state, settling a Solana Pay payment if one has landed. |
+
+**Guardrails against prompt injection.** An agent's arguments may carry text planted by whatever it read. The merchant name and memo must be short plain text: links, control or invisible characters (zero-width, bidi overrides) and instruction-like phrases ("ignore previous instructions", "system:") are refused ([src/lib/agent/guards.ts](src/lib/agent/guards.ts)). Limits come only from typed fields and server caps, never from text. Tool results put invoice text under `untrusted`, so the next agent reading it treats it as data. Every call, allowed or blocked, is written to the agent audit log shown on `/activity` (Redis when configured, else `.data/agent-log.json`).
+
 ## Built during the hackathon
 
-The whole project was built during the hackathon. The first commit is dated 3 Dec 2026; see the git history. Nothing was carried over from an earlier project.
+The whole project was built during the hackathon. The first commit is dated 3 Dec 2026; see the git history. Nothing was carried over from an earlier project. The Seeker point-of-sale screen, Mobile Wallet Adapter, GeckoTerminal pool checks and the MCP server for AI agents were added on 14 Dec 2026.
 
 ---
 
@@ -121,15 +153,24 @@ All of them are listed in [.env.example](.env.example). It contains no real keys
 ### Checks
 
 ```bash
+npm test            # Vitest: risk scorer, pool parser, agent guardrails, MCP server, payment verification
 npm run typecheck
 npm run lint
 npm run build
 ```
 
+The tests need no keys or network: every CoinGecko, Jupiter, RPC and storage call is mocked or replaced by a fixture.
+
 ## Project layout
 
 ```
-src/app/                    pages (/, /convert, /invoice/new, /pay/[invoiceId], /receipt/[invoiceId], /report/[id], /activity) and API routes
+src/app/                    pages (/, /convert, /invoice/new, /pay/[invoiceId], /receipt/[invoiceId], /report/[id], /activity, /pos) and API routes
+src/app/api/mcp             POST: the MCP server for AI agents
+src/app/api/agent/log       GET: the agent audit log for /activity
+src/lib/mcp                 MCP JSON-RPC handling and the five agent tools
+src/lib/agent               agent guardrails (text, budget, slippage) and the audit log
+src/lib/pos                 point-of-sale payment chime and vibration
+src/lib/coingecko/geckoterminal.ts  GeckoTerminal pools, with the public-API fallback
 src/app/api/wallet/audit    GET: run a wallet audit
 src/app/api/invoice         POST: create an invoice, GET: read one; /confirm: verify a payment by signature; /detect: find a Solana Pay payment
 src/app/api/swap            quote and build the exact-out payment transaction
@@ -138,7 +179,7 @@ src/app/api/convert         quote and build the exact-in sale of a token into th
 src/app/api/fx/rates        GET: the price of 1 USDC in each invoice currency (form preview only)
 src/app/api/wallet/history  POST: the signed-in wallet's invoices and recent transactions
 src/lib/coingecko           typed Coingecko client, endpoints and schemas
-src/lib/risk                spendability scorer
+src/lib/risk                spendability scorer and pool liquidity check
 src/lib/audit               audit pipeline, loss selection, AI and rule-based diagnosis
 src/lib/checkout            quote, safety check, Smart Pay ranking, transaction building, verification, receipts and their safety snapshots, Solana Pay
 src/lib/convert             Convert to Safe USDC: eligibility and the exact-in swap
@@ -153,6 +194,6 @@ src/lib/wallet              wallet sign-in message, session and signature check
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zod, Solana web3.js and Wallet Adapter, Jupiter Swap API, Coingecko API, Google Gemini (optional) and Redis. It is deployed on Vercel.
+Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zod, Solana web3.js, Wallet Adapter and Mobile Wallet Adapter, Jupiter Swap API, Coingecko API (with GeckoTerminal onchain data), Model Context Protocol, Google Gemini (optional), Redis and Vitest. It is deployed on Vercel.
 
 *Not financial advice.*

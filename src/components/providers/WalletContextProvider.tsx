@@ -7,7 +7,8 @@ import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import { DEFAULT_COMMITMENT } from "@/lib/solana/constants";
-import { getRpcEndpoint } from "@/lib/solana/connection";
+import { getRpcEndpoint, getSolanaNetwork } from "@/lib/solana/connection";
+import { createMobileWalletAdapter } from "@/lib/wallet/mobile";
 import {
   clearSignIn,
   isWalletSessionFresh,
@@ -198,13 +199,19 @@ function WalletSession({ children }: { children: ReactNode }) {
  *  - Phantom and Solflare legacy adapters are added as fallbacks (Solflare's also
  *    enables its web/QR flow when the extension isn't installed). When the Standard
  *    version of the same wallet is present, WalletProvider prefers it and dedupes.
+ *  - On Android (Chrome on a phone or a Solana Seeker), the Mobile Wallet Adapter 2.0
+ *    connects to the installed wallet app, Seed Vault Wallet included, under SafeSettle's
+ *    name and icon (lib/wallet/mobile). It is listed first; desktop never sees it.
  *
  * Reconnection: the remembered wallet reconnects on its own only while the session is
  * fresh. After that the nav shows "Connect" and the user reconnects with one click.
  */
 export function WalletContextProvider({ children }: { children: ReactNode }) {
   const endpoint = useMemo(() => getRpcEndpoint(), []);
-  const wallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
+  const wallets = useMemo(() => {
+    const mobile = createMobileWalletAdapter(getSolanaNetwork());
+    return [...(mobile ? [mobile] : []), new PhantomWalletAdapter(), new SolflareWalletAdapter()];
+  }, []);
   const lastGestureAt = useRef(0);
 
   useEffect(() => {

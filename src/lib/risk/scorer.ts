@@ -21,6 +21,10 @@ export const RISK_THRESHOLDS = {
   maxPriceImpactPctSafe: 1,
   /** Quote price impact (percent) above which we refuse the route. */
   maxPriceImpactPctSpendable: 5,
+  /** Price spread across liquid pools (percent of the median) at/below which pools agree. */
+  maxPoolPriceSpreadPctSafe: 2,
+  /** Above this spread a pool is stale, drained or manipulated: refuse the token. */
+  maxPoolPriceSpreadPctSpendable: 10,
 } as const;
 
 export type RiskThresholds = { readonly [K in keyof typeof RISK_THRESHOLDS]: number };
@@ -41,6 +45,12 @@ export interface RiskInputs {
   isTokenizedStock: boolean;
   /** From a live Jupiter quote, in percent. Omit when scoring a wallet without a quote. */
   priceImpactPct?: number | null;
+  /**
+   * Price spread across the token's liquid GeckoTerminal pools, in percent of the median
+   * price (lib/risk/liquidity). Omit when pools were not checked; null when fewer than two
+   * liquid pools price the token, which is common and not a fault.
+   */
+  poolPriceSpreadPct?: number | null;
   /** GeckoTerminal honeypot flag: true means sells are likely blocked. */
   isHoneypot?: boolean;
   /** Still trading on a launchpad bonding curve (not yet graduated to a DEX pool). */
@@ -116,6 +126,15 @@ export function assessTokenSafety(
       risky.push(`Top 10 holders control ${top10.toFixed(1)}% of supply.`);
     } else if (top10 > thresholds.maxTop10HolderPctSafe) {
       caution.push(`Top 10 holders control ${top10.toFixed(1)}% of supply.`);
+    }
+  }
+
+  const spread = known(inputs.poolPriceSpreadPct);
+  if (spread !== null) {
+    if (spread > thresholds.maxPoolPriceSpreadPctSpendable) {
+      risky.push(`Its price differs by ${spread.toFixed(1)}% between liquidity pools; one may be drained or manipulated.`);
+    } else if (spread > thresholds.maxPoolPriceSpreadPctSafe) {
+      caution.push(`Its price differs by ${spread.toFixed(1)}% between liquidity pools.`);
     }
   }
 

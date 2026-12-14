@@ -141,6 +141,7 @@ export async function quoteInvoicePayment(req: ParsedSwapQuoteRequest): Promise<
     priceImpactPct,
     safetyStatus: safety.status,
     safetyReasons: safety.reasons,
+    liquidity: safety.liquidity,
   };
 }
 

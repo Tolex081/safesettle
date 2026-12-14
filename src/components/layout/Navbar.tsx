@@ -31,6 +31,7 @@ const NAV_LINKS = [
   { href: "/", label: "Audit" },
   { href: "/convert", label: "Convert" },
   { href: "/invoice/new", label: "Create invoice" },
+  { href: "/pos", label: "POS" },
   { href: "/activity", label: "History" },
 ] as const;
 
