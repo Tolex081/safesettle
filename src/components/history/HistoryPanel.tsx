@@ -40,6 +40,7 @@ function signed(change: BalanceChange): string {
 
 /** "Swapped 1.2 SOL for 180 USDC", "Received 5 USDC", or the raw changes. */
 function describe(item: WalletActivity): string {
+  if (item.incomplete) return "Details couldn't be loaded just now. Open it on Solscan.";
   const out = item.changes.filter((c) => c.amount < 0);
   const into = item.changes.filter((c) => c.amount > 0);
   const list = (changes: BalanceChange[]) =>
@@ -150,7 +151,7 @@ function Activity({ items }: { items: WalletActivity[] }) {
         <li key={item.signature} className="grid gap-x-6 gap-y-1 py-3.5 sm:grid-cols-[1fr_auto] sm:items-center">
           <div className="min-w-0">
             <p className="text-ui text-ink">
-              <span className="font-semibold">{KIND_LABEL[item.kind]}</span>
+              <span className="font-semibold">{item.incomplete && !item.invoiceId ? "Transaction" : KIND_LABEL[item.kind]}</span>
               {item.failed ? <span className="ml-2 text-small font-semibold text-risk">Failed</span> : null}
             </p>
             <p className="text-small text-ink-2">{describe(item)}</p>

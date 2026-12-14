@@ -1,7 +1,7 @@
 import "server-only";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, type ConfirmedSignatureInfo } from "@solana/web3.js";
 import { createTransferCheckedInstruction } from "@solana/spl-token";
-import { getInvoiceStore, invoiceMemo } from "@/lib/invoice";
+import { getInvoiceStore, INVOICE_MEMO_PREFIX, invoiceMemo } from "@/lib/invoice";
 import { getExactOutQuote, getSwapInstructions } from "@/lib/jupiter/client";
 import {
   CHECKOUT_MAX_PRIORITY_FEE_LAMPORTS,
@@ -37,7 +37,7 @@ import {
 import { buildReceipt } from "./receipt";
 import { receiptSafety, recordCheckoutSafety } from "./receipt-safety";
 import { invoiceReference } from "./solana-pay";
-import { fetchAndVerifyPayment, type PaymentVerification } from "./verify";
+import { fetchAndVerifyPayment, verifyPlainTransfer, type PaymentVerification } from "./verify";
 
 // ── Shared checks ─────────────────────────────────────────────
 
@@ -412,5 +412,61 @@ export async function detectInvoicePayment(invoiceId: string): Promise<ConfirmPa
     const outcome = await fetchAndVerifyPayment(connection, signature, invoice, usdcMint);
     if (outcome.kind === "verified") return settle(invoice, signature, outcome);
   }
-  return { state: "PENDING", invoice, reason: "No payment yet." };
+  const plain = await detectPlainTransfer(connection, invoice, usdcMint, [...byReference, ...byMerchant]);
+  return plain ?? { state: "PENDING", invoice, reason: "No payment yet." };
+}
+
+/** Memo-less transfers fetched per poll when looking for a payment matched by amount. */
+const DETECT_PLAIN_MAX_FETCH = 4;
+/** The merchant's invoices looked at to decide which open invoice a plain transfer pays. */
+const MERCHANT_INVOICE_LOOKBACK = 50;
+/** Block times are estimates: an invoice created this soon after a transfer may still be its target. */
+const CLOCK_GRACE_S = 15;
+
+/**
+ * The fallback for wallets that send a scanned QR code as a plain transfer, without the
+ * memo or reference key (see verifyPlainTransfer). Such a transfer pays the newest of the
+ * merchant's unpaid invoices for that exact amount created before it landed, whichever
+ * page asks first, and a claim on its signature stops it from settling a second invoice.
+ */
+async function detectPlainTransfer(
+  connection: ReturnType<typeof getConnection>,
+  invoice: PaymentInvoice,
+  usdcMint: string,
+  entries: ConfirmedSignatureInfo[],
+): Promise<ConfirmPaymentResult | null> {
+  const createdSec = Math.floor(Date.parse(invoice.createdAt) / 1000);
+  const seen = new Set<string>();
+  const candidates = entries
+    .filter((e) => !e.err && !e.memo?.includes(INVOICE_MEMO_PREFIX) && (e.blockTime ?? 0) >= createdSec - CLOCK_GRACE_S)
+    .filter((e) => !seen.has(e.signature) && Boolean(seen.add(e.signature)))
+    .sort((a, b) => a.slot - b.slot)
+    .slice(0, DETECT_PLAIN_MAX_FETCH);
+  if (candidates.length === 0) return null;
+
+  const store = getInvoiceStore();
+  const expected = usdcToBaseUnits(invoice.amountUsdc);
+  let openInvoices: PaymentInvoice[] | null | undefined;
+  for (const { signature } of candidates) {
+    const outcome = await fetchAndVerifyPayment(connection, signature, invoice, usdcMint, verifyPlainTransfer);
+    if (outcome.kind !== "verified") continue;
+
+    openInvoices ??= await store
+      .listByWallet(invoice.merchantWallet, MERCHANT_INVOICE_LOOKBACK)
+      .then((list) => list.created.filter((i) => i.status === "PENDING" && usdcToBaseUnits(i.amountUsdc) === expected))
+      .catch((error: unknown) => {
+        console.warn("[detect] merchant invoices unavailable", error instanceof Error ? error.message : error);
+        return null;
+      });
+    const landedMs = ((outcome.tx.blockTime ?? 0) + CLOCK_GRACE_S) * 1000;
+    const target = (openInvoices ?? [invoice])
+      .filter((i) => Date.parse(i.createdAt) <= landedMs)
+      .reduce<PaymentInvoice | null>((newest, i) => (!newest || i.createdAt > newest.createdAt ? i : newest), null);
+    // Unknown store state: this invoice is a fair target; the claim below still guards it.
+    if (target && target.id !== invoice.id) continue;
+
+    if ((await store.claimSignature(signature, invoice.id)) !== invoice.id) continue;
+    return settle(invoice, signature, outcome);
+  }
+  return null;
 }

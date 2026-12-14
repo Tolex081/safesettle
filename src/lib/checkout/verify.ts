@@ -2,6 +2,7 @@ import "server-only";
 import type { Connection, ParsedTransactionWithMeta, TokenBalance } from "@solana/web3.js";
 import { INVOICE_MEMO_PREFIX, invoiceMemo } from "@/lib/invoice";
 import { usdcToBaseUnits } from "@/lib/solana/amounts";
+import { MAX_SUPPORTED_TRANSACTION_VERSION } from "@/lib/solana/constants";
 import type { PaymentInvoice } from "@/types/invoice";
 import { MEMO_PROGRAM_ID, MEMO_V1_PROGRAM_ID } from "./transaction";
 
@@ -65,27 +66,8 @@ export function verifyPaymentTransaction(
     return { kind: "rejected", reason: "This transaction does not carry this invoice's payment memo." };
   }
 
-  const index = accountKeysOf(tx).indexOf(invoice.merchantUsdcAta);
-  if (index < 0) return { kind: "rejected", reason: "This transaction does not touch the merchant's USDC account." };
-
-  const post = balanceAt(meta.postTokenBalances, index);
-  if (!post || post.mint !== usdcMint) {
-    return { kind: "rejected", reason: "The merchant account in this transaction is not a USDC account." };
-  }
-  // Legacy SPL Token accounts (USDC's program) can have their owner reassigned, so the
-  // ATA address alone does not prove who controls the funds: require the owner to match.
-  if (post.owner !== invoice.merchantWallet) {
-    return {
-      kind: "rejected",
-      reason:
-        post.owner === undefined
-          ? "The RPC node did not report who owns the receiving USDC account; try verifying again."
-          : "The USDC account in this transaction belongs to a different wallet.",
-    };
-  }
-
-  const pre = balanceAt(meta.preTokenBalances, index);
-  const received = BigInt(post.uiTokenAmount.amount) - BigInt(pre?.uiTokenAmount.amount ?? "0");
+  const received = merchantUsdcReceived(tx, invoice, usdcMint);
+  if (typeof received === "string") return { kind: "rejected", reason: received };
   const expected = usdcToBaseUnits(invoice.amountUsdc);
   if (received < expected) {
     return { kind: "rejected", reason: `The merchant received ${received} base units of USDC, less than the ${expected} invoiced.` };
@@ -93,17 +75,72 @@ export function verifyPaymentTransaction(
   return { kind: "verified", receivedRaw: received, tx };
 }
 
+/**
+ * Some wallets turn a scanned Solana Pay QR code into a plain transfer and drop its memo
+ * and reference key (Phantom's scanner did, on mainnet, in December 2026). Such a payment
+ * can only be recognised by what it did: accepted if it succeeded, carries no SafeSettle
+ * memo (one naming an invoice belongs to that invoice), landed after the invoice was
+ * created, and paid the merchant's USDC account (correct mint and owner) exactly the
+ * invoice amount. The caller decides which open invoice it belongs to.
+ */
+export function verifyPlainTransfer(
+  tx: ParsedTransactionWithMeta,
+  invoice: PaymentInvoice,
+  usdcMint: string,
+): PaymentVerification {
+  const meta = tx.meta;
+  if (!meta || meta.err) return { kind: "rejected", reason: "The transaction failed or has no execution metadata." };
+  if (extractMemos(tx).some((m) => m.startsWith(INVOICE_MEMO_PREFIX))) {
+    return { kind: "rejected", reason: "This transaction names an invoice in its memo." };
+  }
+  const createdSec = Math.floor(Date.parse(invoice.createdAt) / 1000);
+  if (!tx.blockTime || tx.blockTime < createdSec - PLAIN_TRANSFER_CLOCK_GRACE_S) {
+    return { kind: "rejected", reason: "This transfer was made before the invoice existed." };
+  }
+  const received = merchantUsdcReceived(tx, invoice, usdcMint);
+  if (typeof received === "string") return { kind: "rejected", reason: received };
+  if (received !== usdcToBaseUnits(invoice.amountUsdc)) {
+    return { kind: "rejected", reason: "The transfer is not exactly the invoice amount." };
+  }
+  return { kind: "verified", receivedRaw: received, tx };
+}
+
+/** Block times are estimates: allow this much before the invoice's creation time. */
+const PLAIN_TRANSFER_CLOCK_GRACE_S = 15;
+
+/** USDC base units the merchant's account gained in the transaction, or why it can't be trusted. */
+function merchantUsdcReceived(tx: ParsedTransactionWithMeta, invoice: PaymentInvoice, usdcMint: string): bigint | string {
+  const meta = tx.meta;
+  if (!meta) return "The RPC node returned no execution metadata for this transaction.";
+  const index = accountKeysOf(tx).indexOf(invoice.merchantUsdcAta);
+  if (index < 0) return "This transaction does not touch the merchant's USDC account.";
+
+  const post = balanceAt(meta.postTokenBalances, index);
+  if (!post || post.mint !== usdcMint) return "The merchant account in this transaction is not a USDC account.";
+  // Legacy SPL Token accounts (USDC's program) can have their owner reassigned, so the
+  // ATA address alone does not prove who controls the funds: require the owner to match.
+  if (post.owner !== invoice.merchantWallet) {
+    return post.owner === undefined
+      ? "The RPC node did not report who owns the receiving USDC account; try verifying again."
+      : "The USDC account in this transaction belongs to a different wallet.";
+  }
+
+  const pre = balanceAt(meta.preTokenBalances, index);
+  return BigInt(post.uiTokenAmount.amount) - BigInt(pre?.uiTokenAmount.amount ?? "0");
+}
+
 export async function fetchAndVerifyPayment(
   connection: Connection,
   signature: string,
   invoice: PaymentInvoice,
   usdcMint: string,
+  verify: typeof verifyPaymentTransaction = verifyPaymentTransaction,
 ): Promise<PaymentVerification> {
   let tx: ParsedTransactionWithMeta | null;
   try {
     tx = await connection.getParsedTransaction(signature, {
       commitment: "confirmed",
-      maxSupportedTransactionVersion: 0,
+      maxSupportedTransactionVersion: MAX_SUPPORTED_TRANSACTION_VERSION,
     });
   } catch (error) {
     // The node refusing the signature itself is the payer's input, not an outage.
@@ -112,5 +149,5 @@ export async function fetchAndVerifyPayment(
     }
     throw error;
   }
-  return tx ? verifyPaymentTransaction(tx, invoice, usdcMint) : { kind: "not_found" };
+  return tx ? verify(tx, invoice, usdcMint) : { kind: "not_found" };
 }

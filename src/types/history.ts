@@ -22,6 +22,8 @@ export interface WalletActivity {
   changes: BalanceChange[];
   /** Network fee in SOL when this wallet paid it; null otherwise. */
   feeSol: number | null;
+  /** The transaction itself could not be read, so its changes are unknown. */
+  incomplete: boolean;
 }
 
 /** POST /api/wallet/history → the signed-in wallet's history. */
