@@ -7,6 +7,7 @@ import { channelOf } from "@/components/audit/channels";
 import { SafetyBadge } from "@/components/audit/SafetyBadge";
 import { TokenizedStockBadge, TokenizedStockNote } from "@/components/audit/TokenizedStock";
 import { TokenLogo } from "@/components/audit/TokenLogo";
+import { useSignedInWallet } from "@/components/providers/WalletContextProvider";
 import { Button } from "@/components/ui/Button";
 import { CoingeckoCredit } from "@/components/ui/CoingeckoCredit";
 import { ArrowUpRight, Check, Warning } from "@/components/ui/Icon";
@@ -82,8 +83,9 @@ const usdc = (raw: string) => formatTokenAmount(baseUnitsToUiNumber(raw, USDC_DE
 export function ConvertPanel({ initialMint, auditedWallet }: { initialMint: string | null; auditedWallet: string | null }) {
   const network = getSolanaNetwork();
   const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
-  const owner = publicKey?.toBase58() ?? null;
+  const { sendTransaction } = useWallet();
+  // Balances load only once the wallet has signed in, not on a bare connection.
+  const { address: owner, waiting: signingIn } = useSignedInWallet();
 
   const [holdingsNonce, setHoldingsNonce] = useState(0);
   const [holdings, setHoldings] = useState<HoldingsEntry | null>(null);
@@ -212,7 +214,9 @@ export function ConvertPanel({ initialMint, auditedWallet }: { initialMint: stri
   if (!owner) {
     return (
       <section className="flex flex-col items-start gap-5 rounded-xl border border-rule p-6 md:p-8">
-        <p className="sign text-heading-sm leading-tight">Connect the wallet that holds the token</p>
+        <p className="sign text-heading-sm leading-tight">
+          {signingIn ? "Approve the sign-in in your wallet" : "Connect the wallet that holds the token"}
+        </p>
         <p className="max-w-[56ch] text-ui leading-relaxed text-ink-2">
           {auditedWallet ? (
             <>

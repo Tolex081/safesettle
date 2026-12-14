@@ -6,6 +6,7 @@ import { motion, type Variants } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SafetyBadge } from "@/components/audit/SafetyBadge";
 import { TokenizedStockNote } from "@/components/audit/TokenizedStock";
+import { useSignedInWallet } from "@/components/providers/WalletContextProvider";
 import { Button } from "@/components/ui/Button";
 import { ArrowRight, ArrowUpRight, Check, Warning } from "@/components/ui/Icon";
 import { InkLink } from "@/components/ui/InkLink";
@@ -99,8 +100,9 @@ export function CheckoutPanel({
 }) {
   const network = getSolanaNetwork();
   const { connection } = useConnection();
-  const { publicKey, sendTransaction } = useWallet();
-  const payer = publicKey?.toBase58() ?? null;
+  const { sendTransaction } = useWallet();
+  // Balances load only once the wallet has signed in, not on a bare connection.
+  const { address: payer, waiting: signingIn } = useSignedInWallet();
 
   const [invoice, setInvoice] = useState(initialInvoice);
   const [holdingsNonce, setHoldingsNonce] = useState(0);
@@ -345,7 +347,9 @@ export function CheckoutPanel({
           {!payer ? (
             <section className="flex flex-col items-start gap-6">
               <div>
-                <p className="sign text-heading-sm leading-tight">Connect a wallet to pay</p>
+                <p className="sign text-heading-sm leading-tight">
+                  {signingIn ? "Approve the sign-in in your wallet" : "Connect a wallet to pay"}
+                </p>
                 <p className="mt-2 max-w-[48ch] text-ui leading-relaxed text-ink-2">
                   Pay with SOL, USDC or any liquid token you hold. It is swapped so the merchant receives exactly{" "}
                   {amountLabel} USDC.
