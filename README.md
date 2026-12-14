@@ -50,6 +50,7 @@ Coingecko is the data source for every price, PnL, liquidity and risk figure in 
 | `GET /onchain/networks/solana/tokens/multi/{mints}` | Price, 24h change and the deepest pool's liquidity for each token (audit and checkout) |
 | `GET /onchain/networks/solana/tokens/{mint}/info` | Holder concentration (top-10 share) and token details for the risk score |
 | `GET /news?coin_id=…` | Recent headlines for the biggest losers, quoted in their loss explanation |
+| `GET /simple/price?ids=usd-coin&vs_currencies=…` | The price of 1 USDC in EUR, GBP, NGN, KES, ZAR and GHS, for invoices priced in those currencies |
 
 The risk scorer ([src/lib/risk/scorer.ts](src/lib/risk/scorer.ts)) turns this data into the three spendability states:
 
@@ -60,6 +61,8 @@ The risk scorer ([src/lib/risk/scorer.ts](src/lib/risk/scorer.ts)) turns this da
 Missing data is never read as safe: no price or no pool data makes a token *Risky / illiquid*, and when holder data could not be fetched the token is labelled "holder concentration unknown" so its rating visibly rests on liquidity alone.
 
 At checkout the same scorer runs on the token the payer picks, so SafeSettle refuses or warns before a risky swap. **Smart Pay** ranks the payer's tokens on the deepest pool's reserve and 24h price change from the multi-token endpoint. **Convert to Safe USDC** re-scores the token on its live sell quote.
+
+**Invoices in local currencies:** a merchant can price an invoice in USD, EUR, GBP, NGN, KES, ZAR or GHS. The server converts the price to USDC at CoinGecko's rate when the invoice is created, rounds up to the cent, and locks that rate on the invoice. USD is priced 1:1 with USDC. If CoinGecko can't be reached, a fixed approximate rate is used and the invoice says so. Payment is still settled and verified in USDC only.
 
 Tokenized stocks are recognised from CoinGecko categories (stock or equity), from names such as "Tesla xStock" or "(Ondo Tokenized)", and from tickers such as TSLAx or CRCLon on Token-2022 mints.
 

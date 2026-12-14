@@ -9,6 +9,7 @@ import { InkLink } from "@/components/ui/InkLink";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { callApi } from "@/lib/api/client";
 import { formatTokenAmount, formatUsdcAmount } from "@/lib/format";
+import { formatFiat } from "@/lib/fx/currencies";
 import { shortenAddress } from "@/lib/solana/address";
 import { getSolanaNetwork } from "@/lib/solana/connection";
 import { solscanTxUrl } from "@/lib/solana/explorer";
@@ -93,7 +94,12 @@ function CreatedInvoices({ invoices }: { invoices: PaymentInvoice[] }) {
       {invoices.map((inv) => (
         <li key={inv.id} className="grid gap-x-6 gap-y-1 py-3.5 sm:grid-cols-[1fr_auto] sm:items-center">
           <div className="min-w-0">
-            <p className="figures text-ui font-semibold text-ink">{formatUsdcAmount(inv.amountUsdc)} USDC</p>
+            <p className="figures text-ui font-semibold text-ink">
+              {formatUsdcAmount(inv.amountUsdc)} USDC
+              {inv.pricing ? (
+                <span className="font-normal text-ink-3"> · {formatFiat(inv.pricing.amount, inv.pricing.currency)}</span>
+              ) : null}
+            </p>
             <p className="truncate text-label text-ink-3">
               {when(inv.createdAt)}
               {inv.memo ? ` · ${inv.memo}` : ""}

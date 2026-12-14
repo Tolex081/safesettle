@@ -9,6 +9,7 @@ import { ArrowUpRight, Check } from "@/components/ui/Icon";
 import { CoingeckoCredit } from "@/components/ui/CoingeckoCredit";
 import { InkLink } from "@/components/ui/InkLink";
 import type { SolanaNetwork } from "@/lib/env/public";
+import { formatFiat, formatRate } from "@/lib/fx/currencies";
 import { formatPct, formatTokenAmount, formatUsd, formatUsdcAmount, formatUsdShort } from "@/lib/format";
 import { shortenAddress } from "@/lib/solana/address";
 import { solscanAccountUrl, solscanTxUrl } from "@/lib/solana/explorer";
@@ -34,6 +35,13 @@ function basisLabel(s: PaymentSafetySnapshot): string {
   return s.basis === "checkout" ? "Checked on the live quote at checkout" : "Checked when the payment was verified";
 }
 
+/** "Exchange rate, USD value and token safety data", capitalised. */
+function coingeckoDataLabel(parts: (string | null)[]): string {
+  const list = parts.filter((p): p is string => p !== null);
+  const text = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : (list[0] ?? "Market data");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Plain-text proof of settlement, for pasting into an email, chat or ledger. */
 export function receiptSummary(invoice: PaymentInvoice, network: SolanaNetwork, origin: string): string {
   const r = invoice.receipt ?? null;
@@ -43,6 +51,9 @@ export function receiptSummary(invoice: PaymentInvoice, network: SolanaNetwork, 
     `Invoice ${invoice.id} from ${invoice.merchantName}`,
     `Settled: ${formatUsdcAmount(r?.usdcDelivered ?? invoice.amountUsdc)} USDC to ${invoice.merchantWallet}`,
   ];
+  if (invoice.pricing) {
+    lines.push(`Invoice price: ${formatFiat(invoice.pricing.amount, invoice.pricing.currency)} (${formatRate(invoice.pricing.perUsdc, invoice.pricing.currency)})`);
+  }
   if (r?.paidWith) {
     const usd = r.paidWithUsd !== null ? ` (≈ ${formatUsd(r.paidWithUsd)})` : "";
     lines.push(`Paid with: ${r.paidWith.amount} ${r.paidWith.symbol}${usd}`);
@@ -60,7 +71,9 @@ export function receiptSummary(invoice: PaymentInvoice, network: SolanaNetwork, 
   if (r?.paidAt) lines.push(`Paid at: ${utc(r.paidAt)}`);
   if (invoice.settlementSignature) lines.push(`Transaction: ${solscanTxUrl(invoice.settlementSignature, network)}`);
   lines.push(`Receipt: ${origin}/receipt/${invoice.id}`);
-  if (r?.paidWithUsd !== null || (s && s.source !== "direct")) lines.push("Market data: CoinGecko API");
+  if (r?.paidWithUsd !== null || (s && s.source !== "direct") || invoice.pricing?.source === "coingecko") {
+    lines.push("Market data: CoinGecko API");
+  }
   return lines.join("\n");
 }
 
@@ -114,7 +127,10 @@ export function PaymentReceiptView({
     }
   };
 
-  const usesCoingecko = (receipt?.paidWithUsd !== null && receipt?.paidWithUsd !== undefined) || (safety !== null && safety.source !== "direct");
+  const usesCoingecko =
+    (receipt?.paidWithUsd !== null && receipt?.paidWithUsd !== undefined) ||
+    (safety !== null && safety.source !== "direct") ||
+    invoice.pricing?.source === "coingecko";
 
   return (
     <section aria-live="polite" aria-label="Verified Safe Receipt">
@@ -131,6 +147,14 @@ export function PaymentReceiptView({
         <Row label="Merchant received">
           <span className="font-semibold text-ink">{formatUsdcAmount(delivered)} USDC</span>
         </Row>
+        {invoice.pricing ? (
+          <Row label="Invoice price">
+            <span className="font-semibold text-ink">{formatFiat(invoice.pricing.amount, invoice.pricing.currency)}</span>
+            <span className="block text-label text-ink-3">
+              {formatRate(invoice.pricing.perUsdc, invoice.pricing.currency)}, locked when the invoice was created
+            </span>
+          </Row>
+        ) : null}
         <Row label="Recipient">
           <span className="block text-ink">{invoice.merchantName}</span>
           <span className="font-mono text-label">
@@ -194,7 +218,12 @@ export function PaymentReceiptView({
       ) : null}
       {usesCoingecko ? (
         <p className="mt-3 text-label text-ink-3">
-          {safety && safety.source !== "direct" ? "USD value and token safety data" : "USD value"}: <CoingeckoCredit />
+          {coingeckoDataLabel([
+            invoice.pricing?.source === "coingecko" ? "Exchange rate" : null,
+            receipt?.paidWithUsd !== null && receipt?.paidWithUsd !== undefined ? "USD value" : null,
+            safety && safety.source !== "direct" ? "token safety data" : null,
+          ])}
+          : <CoingeckoCredit />
         </p>
       ) : null}
 

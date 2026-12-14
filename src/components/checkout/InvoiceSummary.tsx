@@ -7,6 +7,7 @@ import { shortenAddress } from "@/lib/solana/address";
 import { solscanAccountUrl, solscanTxUrl } from "@/lib/solana/explorer";
 import { usdcInWords } from "@/lib/words";
 import type { PaymentInvoice } from "@/types/invoice";
+import { InvoicePricing } from "./InvoicePricing";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -43,6 +44,13 @@ export function InvoiceSummary({ invoice, network }: { invoice: PaymentInvoice; 
         <span className="text-[0.32em] font-semibold tracking-normal text-ink-2">USDC</span>
       </p>
       {words ? <p className="mt-4 text-ui text-ink-2">{words}</p> : null}
+      {invoice.pricing ? (
+        <InvoicePricing
+          {...invoice.pricing}
+          amountUsdc={invoice.amountUsdc}
+          className="mt-5 max-w-[52ch]"
+        />
+      ) : null}
       {invoice.memo ? (
         <p className="mt-5 max-w-[52ch] rounded-lg bg-paper px-4 py-3 text-ui leading-relaxed text-ink">{invoice.memo}</p>
       ) : null}

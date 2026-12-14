@@ -6,6 +6,8 @@ import {
   TransactionSignatureSchema,
   UsdAmountSchema,
 } from "./common";
+import { DISPLAY_CURRENCIES, FIAT_AMOUNT_REGEX } from "@/lib/fx/currencies";
+import { RATE_SOURCES } from "./fx";
 import { SafetyStatusSchema } from "./wallet";
 
 /** USDC has 6 decimals; amounts beyond that cannot be settled exactly. */
@@ -83,6 +85,28 @@ export const PaymentReceiptSchema = z.object({
 });
 export type PaymentReceipt = z.infer<typeof PaymentReceiptSchema>;
 
+/** A price in a display currency, as entered by the merchant ("15000", "49.99"). */
+export const FiatAmountSchema = z
+  .string()
+  .trim()
+  .regex(FIAT_AMOUNT_REGEX, { error: "Price must be a positive number with at most 2 decimals" })
+  .refine((v) => /[1-9]/.test(v), { error: "Price must be greater than zero" });
+
+/**
+ * How an invoice priced in another currency became its USDC amount. The rate is locked
+ * when the invoice is created; `amountUsdc` stays the only figure a payment is checked
+ * against. Absent on invoices priced in USDC.
+ */
+export const InvoicePricingSchema = z.object({
+  currency: z.enum(DISPLAY_CURRENCIES),
+  amount: FiatAmountSchema,
+  /** Units of `currency` per 1 USDC when the invoice was created. */
+  perUsdc: z.number().positive(),
+  source: z.enum(RATE_SOURCES),
+  lockedAt: IsoTimestampSchema,
+});
+export type InvoicePricing = z.infer<typeof InvoicePricingSchema>;
+
 export const PaymentInvoiceSchema = z
   .object({
     id: InvoiceIdSchema,
@@ -91,6 +115,8 @@ export const PaymentInvoiceSchema = z
     /** USDC Associated Token Account of merchantWallet — the Jupiter destinationTokenAccount. */
     merchantUsdcAta: SolanaAddressSchema,
     amountUsdc: UsdcAmountSchema,
+    /** The merchant's price in another currency, if the invoice was not priced in USDC. */
+    pricing: InvoicePricingSchema.nullable().optional(),
     memo: z.string().max(INVOICE_MEMO_MAX_LENGTH).nullable(),
     createdAt: IsoTimestampSchema,
     status: InvoiceStatusSchema,
@@ -107,13 +133,23 @@ export type PaymentInvoice = z.infer<typeof PaymentInvoiceSchema>;
 
 // ── API contracts ─────────────────────────────────────────────
 
-/** POST /api/invoice — the server derives merchantUsdcAta, id and timestamps. */
-export const CreateInvoiceRequestSchema = z.object({
-  merchantName: z.string().trim().min(1).max(80),
-  merchantWallet: SolanaAddressSchema,
-  amountUsdc: UsdcAmountSchema,
-  memo: z.string().trim().max(INVOICE_MEMO_MAX_LENGTH).optional(),
-});
+/**
+ * POST /api/invoice — the server derives merchantUsdcAta, id and timestamps. Exactly one
+ * of `amountUsdc` (priced in USDC) or `price` (priced in a display currency, converted to
+ * USDC on the server at the current rate) is given.
+ */
+export const CreateInvoiceRequestSchema = z
+  .object({
+    merchantName: z.string().trim().min(1).max(80),
+    merchantWallet: SolanaAddressSchema,
+    amountUsdc: UsdcAmountSchema.optional(),
+    price: z.object({ currency: z.enum(DISPLAY_CURRENCIES), amount: FiatAmountSchema }).optional(),
+    memo: z.string().trim().max(INVOICE_MEMO_MAX_LENGTH).optional(),
+  })
+  .refine((req) => (req.amountUsdc === undefined) !== (req.price === undefined), {
+    error: "Give either a USDC amount or a price in another currency",
+    path: ["amountUsdc"],
+  });
 export type CreateInvoiceRequest = z.infer<typeof CreateInvoiceRequestSchema>;
 
 /** GET /api/invoice?id=<invoiceId> */

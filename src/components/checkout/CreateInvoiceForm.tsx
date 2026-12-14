@@ -1,16 +1,27 @@
 "use client";
 
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Check, Warning } from "@/components/ui/Icon";
 import { InkLink } from "@/components/ui/InkLink";
 import { QrCode } from "@/components/ui/QrCode";
 import { callApi } from "@/lib/api/client";
 import { formatUsdcAmount } from "@/lib/format";
+import {
+  CURRENCY_INFO,
+  formatFiat,
+  isFiatAmount,
+  PRICING_CURRENCIES,
+  usdcForPrice,
+  type DisplayCurrency,
+  type PricingCurrency,
+} from "@/lib/fx/currencies";
 import { isOnCurveAddress, shortenAddress } from "@/lib/solana/address";
 import { usdcInWords } from "@/lib/words";
+import { InvoicePricing } from "./InvoicePricing";
 import { useInvoiceWatch } from "./useInvoiceWatch";
+import type { UsdcRates } from "@/types/fx";
 import { INVOICE_MEMO_MAX_LENGTH, USDC_AMOUNT_REGEX, type PaymentInvoice } from "@/types/invoice";
 
 type FormState =
@@ -18,14 +29,21 @@ type FormState =
   | { phase: "saving" }
   | { phase: "created"; invoice: PaymentInvoice; link: string };
 
-function validate(name: string, wallet: string, amount: string): string | null {
+function validate(name: string, wallet: string, amount: string, currency: PricingCurrency): string | null {
   if (!name.trim()) return "Enter the name payers will see.";
   if (!isOnCurveAddress(wallet.trim())) return "Enter a regular Solana wallet address (not a token account or program).";
-  if (!USDC_AMOUNT_REGEX.test(amount.trim()) || !/[1-9]/.test(amount)) {
-    return "Enter a USDC amount greater than zero, with at most 6 decimals.";
+  if (currency === "USDC") {
+    if (!USDC_AMOUNT_REGEX.test(amount.trim()) || !/[1-9]/.test(amount)) {
+      return "Enter a USDC amount greater than zero, with at most 6 decimals.";
+    }
+  } else if (!isFiatAmount(amount.trim())) {
+    return `Enter a ${currency} price greater than zero, with at most 2 decimals.`;
   }
   return null;
 }
+
+/** A price in another currency and its USDC equivalent, before the rate is locked. */
+type PricePreview = { currency: DisplayCurrency; amount: string; usdc: string } | null;
 
 function Field({
   id,
@@ -63,11 +81,13 @@ function RemittancePreview({
   amount,
   words,
   memo,
+  price,
 }: {
   name: string;
   amount: string;
   words: string | null;
   memo: string;
+  price: PricePreview;
 }) {
   const figure = words ? formatUsdcAmount(amount) : "0.00";
   return (
@@ -84,7 +104,10 @@ function RemittancePreview({
         <p className={`sign mt-1 truncate text-title ${name.trim() ? "text-ink" : "text-ink-3"}`}>
           {name.trim() || "Your name or business"}
         </p>
-        <p className={`figures sign mt-8 text-numeral leading-none ${words ? "text-ink" : "text-ink-3"}`}>
+        {price ? (
+          <p className="figures mt-8 text-ui font-semibold text-ink-2">{formatFiat(price.amount, price.currency)}</p>
+        ) : null}
+        <p className={`figures sign ${price ? "mt-2" : "mt-8"} text-numeral leading-none ${words ? "text-ink" : "text-ink-3"}`}>
           {figure} <span className="text-title font-semibold tracking-normal text-ink-2">USDC</span>
         </p>
         <p className="mt-4 border-t border-rule-strong/70 pt-3 text-small text-ink-2">
@@ -114,8 +137,35 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
 
   const [merchantName, setMerchantName] = useState("");
   const [merchantWallet, setMerchantWallet] = useState("");
-  const [amountUsdc, setAmountUsdc] = useState("");
+  const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState<PricingCurrency>("USDC");
+  const [rates, setRates] = useState<UsdcRates | null>(null);
+  const [ratesError, setRatesError] = useState(false);
   const [memo, setMemo] = useState("");
+
+  // Rates for the live preview, loaded the first time another currency is picked. The
+  // server prices the invoice itself when it is created.
+  const wantsRates = currency !== "USDC" && rates === null;
+  useEffect(() => {
+    if (!wantsRates) return;
+    const controller = new AbortController();
+    callApi<UsdcRates>("/api/fx/rates", { signal: controller.signal })
+      .then((res) => {
+        if (res.ok) setRates(res.data);
+        else setRatesError(true);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [wantsRates]);
+
+  const trimmed = amount.trim();
+  const rate = currency !== "USDC" && rates ? rates.rates[currency] : null;
+  const price: PricePreview =
+    currency !== "USDC" && rate && isFiatAmount(trimmed)
+      ? { currency, amount: trimmed, usdc: usdcForPrice(trimmed, rate.perUsdc) }
+      : null;
+  /** The USDC the invoice will ask for, as far as it is known yet. */
+  const previewUsdc = currency === "USDC" ? trimmed : (price?.usdc ?? "");
   const [state, setState] = useState<FormState>({ phase: "editing", error: null });
   const [copied, setCopied] = useState(false);
   const [paidId, setPaidId] = useState<string | null>(null);
@@ -128,7 +178,7 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const error = validate(merchantName, merchantWallet, amountUsdc);
+    const error = validate(merchantName, merchantWallet, amount, currency);
     if (error) {
       setState({ phase: "editing", error });
       return;
@@ -138,7 +188,7 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
       json: {
         merchantName: merchantName.trim(),
         merchantWallet: merchantWallet.trim(),
-        amountUsdc: amountUsdc.trim(),
+        ...(currency === "USDC" ? { amountUsdc: trimmed } : { price: { currency, amount: trimmed } }),
         ...(memo.trim() ? { memo: memo.trim() } : {}),
       },
     });
@@ -186,6 +236,9 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
           <span className="text-[0.4em] font-semibold tracking-normal text-ink-2">USDC</span>
         </p>
         {words ? <p className="mt-4 border-t border-rule pt-3 text-ui text-ink-2">{words}</p> : null}
+        {invoice.pricing ? (
+          <InvoicePricing {...invoice.pricing} amountUsdc={invoice.amountUsdc} className="mt-4" />
+        ) : null}
         <p className="mt-3 text-ui text-ink-2">
           Payable to <span className="font-semibold text-ink">{invoice.merchantName}</span> (
           <span className="font-mono text-small">{shortenAddress(invoice.merchantWallet)}</span>)
@@ -220,7 +273,7 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
           <ButtonLink href={`/pay/${invoice.id}`}>Open payment page</ButtonLink>
           <InkLink
             onClick={() => {
-              setAmountUsdc("");
+              setAmount("");
               setMemo("");
               setState({ phase: "editing", error: null });
             }}
@@ -234,12 +287,25 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
         amount={invoice.amountUsdc}
         words={words}
         memo={invoice.memo ?? ""}
+        price={
+          invoice.pricing
+            ? { currency: invoice.pricing.currency, amount: invoice.pricing.amount, usdc: invoice.amountUsdc }
+            : null
+        }
       />,
     );
   }
 
   const saving = state.phase === "saving";
-  const amountWords = USDC_AMOUNT_REGEX.test(amountUsdc.trim()) ? usdcInWords(amountUsdc) : null;
+  const amountWords = USDC_AMOUNT_REGEX.test(previewUsdc) ? usdcInWords(previewUsdc) : null;
+  const amountHint =
+    currency === "USDC"
+      ? (amountWords ?? "Written out here in words as you type, so the figure can't be misread.")
+      : ratesError
+        ? "Live rates can't be loaded right now. The price is converted to USDC when you create the link."
+        : !rates
+          ? "Loading today's exchange rate…"
+          : (amountWords ?? `Enter the price in ${CURRENCY_INFO[currency].name}s. Your client pays the USDC equivalent.`);
   return frame(
     <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-7">
       <div className="grid items-start gap-7 md:grid-cols-2 md:gap-5">
@@ -258,26 +324,57 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
           id="amount"
           label="Amount"
           hint={
-            <span className={amountWords ? "text-ink-2" : undefined}>
-              {amountWords ?? "Written out here in words as you type, so the figure can't be misread."}
-            </span>
+            <span className={amountWords ? "text-ink-2" : undefined}>{amountHint}</span>
           }
         >
           <div className="relative">
             <input
               id="amount"
-              value={amountUsdc}
-              onChange={(e) => setAmountUsdc(e.target.value)}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
               inputMode="decimal"
-              placeholder="25.00"
-              className="field figures pr-16 text-title font-semibold"
+              placeholder={currency === "USDC" ? "25.00" : "15000"}
+              className="field figures pr-28 text-title font-semibold"
             />
-            <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-small font-semibold text-ink-2">
-              USDC
-            </span>
+            <label htmlFor="amount-currency" className="sr-only">
+              Currency
+            </label>
+            <select
+              id="amount-currency"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as PricingCurrency)}
+              className="absolute inset-y-1 right-1 cursor-pointer rounded-md bg-transparent pr-2 pl-3 text-small font-semibold text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <option value="USDC">USDC</option>
+              <optgroup label="Global">
+                {PRICING_CURRENCIES.filter((c) => c !== "USDC" && CURRENCY_INFO[c].region === "global").map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Africa">
+                {PRICING_CURRENCIES.filter((c) => c !== "USDC" && CURRENCY_INFO[c].region === "africa").map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
           </div>
         </Field>
       </div>
+
+      {price && rate ? (
+        <InvoicePricing
+          currency={price.currency}
+          amount={price.amount}
+          perUsdc={rate.perUsdc}
+          source={rate.source}
+          lockedAt={null}
+          amountUsdc={price.usdc}
+        />
+      ) : null}
 
       <Field
         id="merchant-wallet"
@@ -337,6 +434,6 @@ export function CreateInvoiceForm({ intro }: { intro: ReactNode }) {
         </Button>
       </div>
     </form>,
-    <RemittancePreview name={merchantName} amount={amountUsdc} words={amountWords} memo={memo} />,
+    <RemittancePreview name={merchantName} amount={previewUsdc} words={amountWords} memo={memo} price={price} />,
   );
 }
