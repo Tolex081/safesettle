@@ -43,3 +43,9 @@ export const NETWORK_LABELS: Readonly<Record<SolanaNetwork, string>> = {
   "mainnet-beta": "Mainnet",
   devnet: "Devnet",
 };
+
+/**
+ * Newest transaction format SafeSettle reads. Wallets now send version 1 transactions, and
+ * a node refuses to return one to a request that allows only version 0.
+ */
+export const MAX_SUPPORTED_TRANSACTION_VERSION = 1;

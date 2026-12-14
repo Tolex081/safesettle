@@ -5,11 +5,14 @@ import { getTokensMarketData } from "@/lib/coingecko/endpoints";
 import { INVOICE_MEMO_PREFIX } from "@/lib/invoice";
 import { shortenAddress } from "@/lib/solana/address";
 import { getConnection } from "@/lib/solana/connection";
+import { MAX_SUPPORTED_TRANSACTION_VERSION } from "@/lib/solana/constants";
 import type { ActivityKind, BalanceChange, WalletActivity } from "@/types/history";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 /** Changes smaller than this (dust, rounding) are not shown. */
 const MIN_CHANGE = 1e-9;
+/** Transactions read at the same time. Kept low to stay under the RPC plan's rate limit. */
+const TX_CONCURRENCY = 3;
 
 /** "[25] safesettle:abc…" in a signature's memo field → the invoice id. */
 function invoiceIdFromMemo(memo: string | null): string | null {
@@ -90,19 +93,35 @@ export async function getWalletActivity(wallet: string, limit: number): Promise<
   const signatures = await connection.getSignaturesForAddress(new PublicKey(wallet), { limit }, "confirmed");
   if (signatures.length === 0) return [];
 
-  const txs = await connection.getParsedTransactions(
-    signatures.map((s) => s.signature),
-    { commitment: "confirmed", maxSupportedTransactionVersion: 0 },
-  );
+  // A few at a time, not one batch: a batch of 20 counts as 20 requests at once and trips
+  // the RPC plan's rate limit, which failed the whole list. One that cannot be read keeps
+  // its row, marked incomplete, rather than failing the rest.
+  const txs: (ParsedTransactionWithMeta | null | undefined)[] = new Array(signatures.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < signatures.length) {
+      const i = next++;
+      txs[i] = await connection
+        .getParsedTransaction(signatures[i]!.signature, {
+          commitment: "confirmed",
+          maxSupportedTransactionVersion: MAX_SUPPORTED_TRANSACTION_VERSION,
+        })
+        .catch((error: unknown) => {
+          console.warn("[history] transaction unavailable", error instanceof Error ? error.message : error);
+          return undefined;
+        });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(TX_CONCURRENCY, signatures.length) }, worker));
 
   const parsed = signatures.map((entry, i) => {
     const tx = txs[i] ?? null;
     const { changes, feeSol } = tx ? balanceChanges(tx, wallet) : { changes: new Map<string, number>(), feeSol: null };
-    return { entry, changes, feeSol };
+    return { entry, changes, feeSol, incomplete: !tx };
   });
   const symbols = await symbolsFor([...new Set(parsed.flatMap((p) => [...p.changes.keys()]))]);
 
-  return parsed.map(({ entry, changes, feeSol }) => {
+  return parsed.map(({ entry, changes, feeSol, incomplete }) => {
     const invoiceId = invoiceIdFromMemo(entry.memo);
     const list: BalanceChange[] = [...changes]
       .map(([mint, amount]) => ({ mint, symbol: symbols.get(mint) ?? shortenAddress(mint, 4), amount }))
@@ -115,6 +134,7 @@ export async function getWalletActivity(wallet: string, limit: number): Promise<
       invoiceId,
       changes: list,
       feeSol,
+      incomplete,
     };
   });
 }

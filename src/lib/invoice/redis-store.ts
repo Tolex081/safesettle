@@ -87,6 +87,7 @@ export function getSharedRedisCommand(): RedisCommand | null {
 }
 
 const INVOICE_KEY_PREFIX = "safesettle:invoice:";
+const SIGNATURE_CLAIM_PREFIX = "safesettle:signature-claim:";
 /** Bumped when the wallet indexes need rebuilding from the invoices themselves. */
 const INDEX_VERSION = "1";
 const INDEX_VERSION_KEY = "safesettle:wallet-index-version";
@@ -204,6 +205,14 @@ export class RedisInvoiceStore implements InvoiceStore {
       });
     }
     return updated;
+  }
+
+  async claimSignature(signature: string, invoiceId: string): Promise<string> {
+    const key = `${SIGNATURE_CLAIM_PREFIX}${signature}`;
+    if ((await this.command(["SET", key, invoiceId, "NX"])) === "OK") return invoiceId;
+    const holder = await this.command(["GET", key]);
+    if (typeof holder !== "string") throw new Error(`Signature claim for ${signature} could not be read`);
+    return holder;
   }
 }
 

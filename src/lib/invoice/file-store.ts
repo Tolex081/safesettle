@@ -82,6 +82,21 @@ export class FileInvoiceStore implements InvoiceStore {
     });
   }
 
+  /** One file per claimed signature under `claims/`; "wx" makes the first claim win. */
+  async claimSignature(signature: string, invoiceId: string): Promise<string> {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(signature)) throw new Error("Not a transaction signature");
+    const dir = path.join(this.dir, "claims");
+    const file = path.join(dir, `${signature}.txt`);
+    await mkdir(dir, { recursive: true });
+    try {
+      await writeFile(file, InvoiceIdSchema.parse(invoiceId), { encoding: "utf8", flag: "wx" });
+      return invoiceId;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      return (await readFile(file, "utf8")).trim();
+    }
+  }
+
   /** Reads every invoice: fine for the local development store, which holds a handful. */
   async listByWallet(wallet: string, limit: number): Promise<WalletInvoices> {
     const files = await readdir(this.dir).catch(() => [] as string[]);

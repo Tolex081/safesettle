@@ -16,6 +16,12 @@ export interface InvoiceStore {
    */
   markPaid(id: string, settlementSignature: string, receipt: PaymentReceipt | null): Promise<PaymentInvoice | null>;
   /**
+   * Atomically reserves a transaction for one invoice, first come first served, and returns
+   * the id of the invoice that holds it. Used for payments matched by amount alone, so one
+   * transfer can never settle two invoices.
+   */
+  claimSignature(signature: string, invoiceId: string): Promise<string>;
+  /**
    * A wallet's invoices, newest first: those it created (as the merchant) and those it
    * paid (as the payer on a verified receipt), up to `limit` of each.
    */

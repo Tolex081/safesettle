@@ -124,7 +124,7 @@ export function PaymentReceiptView({
       </p>
       <p className="mt-3 max-w-[52ch] text-ui leading-relaxed text-ink-2">
         {formatUsdcAmount(delivered)} USDC was delivered to {invoice.merchantName}&apos;s wallet. SafeSettle read the
-        transaction from Solana and checked the memo, the receiving account and the amount.
+        transaction from Solana and checked the receiving account and the amount.
       </p>
 
       <dl className="figures mt-6">
