@@ -4,6 +4,7 @@ import type { TokenHolding } from "@/types/wallet";
 import { CHANNELS } from "./channels";
 import { ChannelShape } from "./SafetyBadge";
 import { TokenizedStockBadge } from "./TokenizedStock";
+import { VerifiedTokenBadge } from "./VerifiedToken";
 import { TokenLogo } from "./TokenLogo";
 
 /** Each lane shows its largest holdings; the full list lives in the Holdings table. */
@@ -22,6 +23,7 @@ function LaneRow({ h }: { h: TokenHolding }) {
             {h.isTokenizedStock ? (
               <TokenizedStockBadge />
             ) : null}
+            {h.verifiedKind ? <VerifiedTokenBadge kind={h.verifiedKind} /> : null}
           </p>
           <p className="figures truncate text-caption text-ink-3">
             {formatTokenAmount(h.balanceUi)} · <span className="font-mono">{shortenAddress(h.mint)}</span>

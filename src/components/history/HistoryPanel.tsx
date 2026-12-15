@@ -12,6 +12,7 @@ import { formatTokenAmount, formatUsdcAmount } from "@/lib/format";
 import { formatFiat } from "@/lib/fx/currencies";
 import { shortenAddress } from "@/lib/solana/address";
 import { getSolanaNetwork } from "@/lib/solana/connection";
+import type { SignInProof } from "@/lib/wallet/signin";
 import { solscanTxUrl } from "@/lib/solana/explorer";
 import type { ApiResponse } from "@/types/api";
 import type { ActivityKind, BalanceChange, WalletActivity, WalletHistoryResult } from "@/types/history";
@@ -81,7 +82,87 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-lg border border-rule px-5 py-4 text-small text-ink-2">{children}</p>;
 }
 
-function CreatedInvoices({ invoices }: { invoices: PaymentInvoice[] }) {
+type DeleteState = { phase: "confirm" | "deleting" } | { phase: "error"; message: string };
+
+/**
+ * Delete for an unpaid invoice: a two-step confirm in the row itself. The server checks
+ * Solana for a just-arrived payment first and refuses if the invoice turned Paid.
+ */
+function DeleteInvoice({
+  invoice,
+  proof,
+  onDeleted,
+  onPaid,
+}: {
+  invoice: PaymentInvoice;
+  proof: SignInProof;
+  onDeleted: (id: string) => void;
+  onPaid: () => void;
+}) {
+  const [state, setState] = useState<DeleteState | null>(null);
+
+  const confirm = async () => {
+    setState({ phase: "deleting" });
+    const result = await callApi<{ invoiceId: string }>("/api/invoice/delete", { json: { proof, invoiceId: invoice.id } });
+    if (result.ok || result.error.code === "NOT_FOUND") {
+      onDeleted(invoice.id);
+      return;
+    }
+    setState({ phase: "error", message: result.error.message });
+    // It was paid after all: reload so the row shows Paid and its receipt.
+    if (result.error.code === "CONFLICT" && /paid/i.test(result.error.message)) onPaid();
+  };
+
+  if (state === null) {
+    return (
+      <InkLink onClick={() => setState({ phase: "confirm" })} tone="muted">
+        Delete
+      </InkLink>
+    );
+  }
+
+  return (
+    <div role="group" aria-label="Delete this invoice" className="basis-full text-small sm:basis-auto">
+      {state.phase === "error" ? (
+        <p role="alert" className="mb-2 flex max-w-[40ch] items-start gap-2 text-risk">
+          <Warning size={14} className="mt-[3px] shrink-0" />
+          {state.message}
+        </p>
+      ) : (
+        <p className="mb-2 max-w-[40ch] text-ink-2">
+          Delete this unpaid invoice? Its payment link will stop working. This can&apos;t be undone.
+        </p>
+      )}
+      <div className="flex items-center gap-5">
+        {state.phase !== "error" ? (
+          <button
+            type="button"
+            onClick={() => void confirm()}
+            disabled={state.phase === "deleting"}
+            className="inline-flex h-8 cursor-pointer items-center rounded-md bg-risk px-3 font-semibold text-paper transition-opacity duration-200 hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+          >
+            {state.phase === "deleting" ? "Checking for payment…" : "Delete invoice"}
+          </button>
+        ) : null}
+        <InkLink onClick={() => setState(null)} tone="muted" disabled={state.phase === "deleting"}>
+          {state.phase === "error" ? "Close" : "Keep it"}
+        </InkLink>
+      </div>
+    </div>
+  );
+}
+
+function CreatedInvoices({
+  invoices,
+  proof,
+  onDeleted,
+  onPaid,
+}: {
+  invoices: PaymentInvoice[];
+  proof: SignInProof;
+  onDeleted: (id: string) => void;
+  onPaid: () => void;
+}) {
   if (invoices.length === 0) {
     return (
       <Empty>
@@ -112,9 +193,12 @@ function CreatedInvoices({ invoices }: { invoices: PaymentInvoice[] }) {
                 Receipt
               </InkLink>
             ) : (
-              <InkLink href={`/pay/${inv.id}`} tone="ink">
-                Payment link
-              </InkLink>
+              <>
+                <InkLink href={`/pay/${inv.id}`} tone="ink">
+                  Payment link
+                </InkLink>
+                <DeleteInvoice invoice={inv} proof={proof} onDeleted={onDeleted} onPaid={onPaid} />
+              </>
             )}
           </div>
         </li>
@@ -203,6 +287,8 @@ export function HistoryPanel() {
   const signIn = useWalletSignIn();
   const [nonce, setNonce] = useState(0);
   const [entry, setEntry] = useState<Entry | null>(null);
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
+  const onDeleted = (id: string) => setDeleted((prev) => new Set(prev).add(id));
 
   const proof = signIn.status === "signed-in" ? signIn.proof : null;
   const key = proof ? `${proof.address}:${proof.signature}:${nonce}` : null;
@@ -270,6 +356,7 @@ export function HistoryPanel() {
   }
 
   const data = result.data;
+  const created = data.created.filter((inv) => !deleted.has(inv.id));
   return (
     <div>
       <div className="mb-10 flex flex-wrap items-center justify-between gap-4">
@@ -286,8 +373,13 @@ export function HistoryPanel() {
           {w}
         </p>
       ))}
-      <Section id="created-heading" title="Invoices you created" count={data.created.length}>
-        <CreatedInvoices invoices={data.created} />
+      <Section id="created-heading" title="Invoices you created" count={created.length}>
+        <CreatedInvoices
+          invoices={created}
+          proof={proof as SignInProof}
+          onDeleted={onDeleted}
+          onPaid={() => setNonce((n) => n + 1)}
+        />
       </Section>
       <Section id="paid-heading" title="Invoices you paid" count={data.paid.length}>
         <PaidInvoices invoices={data.paid} />

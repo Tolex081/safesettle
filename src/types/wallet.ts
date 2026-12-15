@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VERIFIED_KINDS } from "@/lib/risk/token-class";
 import {
   IsoTimestampSchema,
   PercentSchema,
@@ -58,6 +59,11 @@ export const TokenHoldingSchema = z.object({
   /** Share of supply held by the top 10 holders, in percent. */
   top10HolderPct: PercentSchema.nullable(),
   isTokenizedStock: z.boolean(),
+  /**
+   * Set when the mint is an official token (SOL, USDC, wrapped BTC/ETH, …), matched by
+   * address. Optional so reports saved before it existed still parse.
+   */
+  verifiedKind: z.enum(VERIFIED_KINDS).nullable().optional(),
   safetyStatus: SafetyStatusSchema,
   safetyReasons: z.array(z.string()),
   /** Null when the wallet has no recorded trades for this token. */

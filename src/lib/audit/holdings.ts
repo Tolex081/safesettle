@@ -2,6 +2,7 @@ import "server-only";
 import type { TokenMarketData } from "@/lib/coingecko/endpoints";
 import type { TokenInfoAttributes, WalletBalanceItem, WalletPnlTokenStat } from "@/lib/coingecko/schemas";
 import { assessTokenSafety } from "@/lib/risk/scorer";
+import { classifyToken, profileRiskInputs } from "@/lib/risk/token-class";
 import { baseUnitsToUiNumber } from "@/lib/solana/amounts";
 import { isValidSolanaAddress } from "@/lib/solana/address";
 import { WSOL_MINT } from "@/lib/solana/constants";
@@ -86,13 +87,15 @@ function buildHolding(
   const onBondingCurve =
     (attrs?.launchpad_details?.completed ?? info?.launchpad_details?.completed) === false;
 
+  // The contract decides the token's class: official mints by address, then listings.
+  const profile = classifyToken(mint, item.symbol, info);
   const { status, reasons } = assessTokenSafety({
     priceUsd,
     poolReserveUsd,
     top10HolderPct,
     isTokenizedStock: tokenizedStock,
-    isHoneypot: info?.is_honeypot === true,
     onBondingCurve,
+    ...profileRiskInputs(profile),
   });
 
   return {
@@ -110,6 +113,7 @@ function buildHolding(
     poolReserveUsd,
     top10HolderPct,
     isTokenizedStock: tokenizedStock,
+    verifiedKind: profile.verified?.kind ?? null,
     safetyStatus: status,
     safetyReasons: reasons,
     pnl: toTokenPnl(pnlStat),
@@ -139,7 +143,9 @@ export function buildHoldings(inputs: AuditInputs, pnlByMint: Map<string, Wallet
       pnlByMint.get(item.address) ?? pnlByMint.get(mint),
     );
     // Native SOL is the chain's base asset: the deepest market on Solana by definition.
-    holdings.push(isNative ? { ...holding, symbol: "SOL", safetyStatus: "SAFE", safetyReasons: [] } : holding);
+    holdings.push(
+      isNative ? { ...holding, symbol: "SOL", verifiedKind: "native", safetyStatus: "SAFE", safetyReasons: [] } : holding,
+    );
   }
 
   return holdings.sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
