@@ -8,8 +8,8 @@
  * checkout, amber must be declared, red is held. Plates appear only where a token's
  * channel is stated, always with their word and their shape.
  *
- * Light is the default; the head script in layout.tsx sets data-theme="dark" from the
- * saved choice or the OS preference before first paint.
+ * Light is the default; the head script in layout.tsx sets data-theme="dark" only when
+ * the visitor has chosen dark with the theme toggle.
  */
 :root {
   /* Brand: the logo gradient. Same in both themes. */

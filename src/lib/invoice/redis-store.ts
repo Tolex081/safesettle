@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "redis";
 import { PaymentInvoiceSchema, PaymentReceiptSchema, type PaymentInvoice, type PaymentReceipt } from "@/types/invoice";
-import { InvoiceConflictError, type InvoiceStore, type WalletInvoices } from "./store";
+import { InvoiceConflictError, type DeleteInvoiceOutcome, type InvoiceStore, type WalletInvoices } from "./store";
 
 /**
  * Invoices in Redis, over either a standard `REDIS_URL` connection or Upstash's REST API.
@@ -22,6 +22,23 @@ local n = cjson.encode(o)
 redis.call('SET', KEYS[1], n)
 return n
 `;
+
+/**
+ * Deletes an invoice only while it is PENDING and owned by ARGV[1], atomically with respect
+ * to PAID_SCRIPT, so a payment settling at the same moment either wins (the invoice stays,
+ * PAID) or finds the invoice gone.
+ */
+const DELETE_PENDING_SCRIPT = `
+local v = redis.call('GET', KEYS[1])
+if not v then return 'not-found' end
+local o = cjson.decode(v)
+if o.merchantWallet ~= ARGV[1] then return 'not-owner' end
+if o.status == 'PAID' then return 'paid' end
+redis.call('DEL', KEYS[1])
+return 'deleted'
+`;
+
+const DELETE_OUTCOMES: readonly DeleteInvoiceOutcome[] = ["deleted", "not-found", "paid", "not-owner"];
 
 /** Runs one Redis command and returns its reply. */
 export type RedisCommand = (args: string[]) => Promise<unknown>;
@@ -205,6 +222,19 @@ export class RedisInvoiceStore implements InvoiceStore {
       });
     }
     return updated;
+  }
+
+  async deletePending(id: string, merchantWallet: string): Promise<DeleteInvoiceOutcome> {
+    const reply = await this.command(["EVAL", DELETE_PENDING_SCRIPT, "1", this.key(id), merchantWallet]);
+    const outcome = DELETE_OUTCOMES.find((o) => o === reply);
+    if (!outcome) throw new Error("Invoice store returned an unexpected delete result");
+    if (outcome === "deleted") {
+      // The history index only lists ids; readMany already skips ids whose invoice is gone.
+      await this.command(["ZREM", createdIndex(merchantWallet), id]).catch((error: unknown) => {
+        console.warn("[invoice] wallet index cleanup failed", error instanceof Error ? error.message : error);
+      });
+    }
+    return outcome;
   }
 
   async claimSignature(signature: string, invoiceId: string): Promise<string> {

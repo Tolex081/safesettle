@@ -26,7 +26,15 @@ export interface InvoiceStore {
    * paid (as the payer on a verified receipt), up to `limit` of each.
    */
   listByWallet(wallet: string, limit: number): Promise<WalletInvoices>;
+  /**
+   * Atomically deletes an invoice only if it is still PENDING and was created by
+   * `merchantWallet`. A PAID invoice is never deleted: its receipt is the record of a
+   * payment that happened on-chain.
+   */
+  deletePending(id: string, merchantWallet: string): Promise<DeleteInvoiceOutcome>;
 }
+
+export type DeleteInvoiceOutcome = "deleted" | "not-found" | "paid" | "not-owner";
 
 export interface WalletInvoices {
   created: PaymentInvoice[];

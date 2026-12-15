@@ -6,6 +6,7 @@ import { isTokenizedStockToken, top10HolderPctOf } from "@/lib/audit/holdings";
 import { getTokenInfo, getTokensMarketData } from "@/lib/coingecko/endpoints";
 import { getSharedRedisCommand } from "@/lib/invoice/redis-store";
 import { assessTokenSafety } from "@/lib/risk/scorer";
+import { classifyToken, profileRiskInputs, type TokenProfile } from "@/lib/risk/token-class";
 import { SolanaAddressSchema } from "@/types/common";
 import {
   InvoiceIdSchema,
@@ -81,14 +82,16 @@ const nonNegative = (n: number | null | undefined): number | null =>
   typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
 
 /** CoinGecko figures for one mint, best-effort; nulls when unavailable. */
-async function lookupFacts(mint: string): Promise<{ facts: MarketFacts; found: boolean; honeypot: boolean; onCurve: boolean }> {
+async function lookupFacts(
+  mint: string,
+): Promise<{ facts: MarketFacts; found: boolean; profile: TokenProfile | null; onCurve: boolean }> {
   const [marketResult, infoResult] = await Promise.allSettled([
     withTimeout(getTokensMarketData([mint])),
     withTimeout(getTokenInfo(mint)),
   ]);
   const market = marketResult.status === "fulfilled" ? marketResult.value.get(mint) : undefined;
   const info = infoResult.status === "fulfilled" ? infoResult.value : undefined;
-  if (!market) return { facts: NO_MARKET_FACTS, found: false, honeypot: false, onCurve: false };
+  if (!market) return { facts: NO_MARKET_FACTS, found: false, profile: null, onCurve: false };
   const attrs = market.token.attributes;
   return {
     facts: {
@@ -98,7 +101,7 @@ async function lookupFacts(mint: string): Promise<{ facts: MarketFacts; found: b
       isTokenizedStock: isTokenizedStockToken(attrs.name, info, attrs.symbol),
     },
     found: true,
-    honeypot: info?.is_honeypot === true,
+    profile: classifyToken(mint, attrs.symbol, info),
     onCurve: (attrs.launchpad_details?.completed ?? info?.launchpad_details?.completed) === false,
   };
 }
@@ -172,7 +175,7 @@ export async function receiptSafety(invoiceId: string, receipt: PaymentReceipt):
   if (recorded && recorded.inputMint === mint) return recorded.snapshot;
   if (isUsdcMint(mint)) return directSnapshot("verification");
 
-  const { facts, found, honeypot, onCurve } = await lookupFacts(mint);
+  const { facts, found, profile, onCurve } = await lookupFacts(mint);
   if (BASE_ASSET_MINTS.has(mint)) {
     return {
       basis: "verification",
@@ -185,7 +188,11 @@ export async function receiptSafety(invoiceId: string, receipt: PaymentReceipt):
     };
   }
   if (!found) return null;
-  const assessment = assessTokenSafety({ ...facts, isHoneypot: honeypot, onBondingCurve: onCurve });
+  const assessment = assessTokenSafety({
+    ...facts,
+    ...(profile ? profileRiskInputs(profile) : {}),
+    onBondingCurve: onCurve,
+  });
   return {
     basis: "verification",
     status: assessment.status,

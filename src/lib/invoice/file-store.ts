@@ -1,8 +1,8 @@
 import "server-only";
-import { mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { InvoiceIdSchema, PaymentInvoiceSchema, type PaymentInvoice, type PaymentReceipt } from "@/types/invoice";
-import { InvoiceConflictError, type InvoiceStore, type WalletInvoices } from "./store";
+import { InvoiceConflictError, type DeleteInvoiceOutcome, type InvoiceStore, type WalletInvoices } from "./store";
 
 /**
  * One JSON file per invoice under `<project>/.data/invoices/` (gitignored).
@@ -79,6 +79,19 @@ export class FileInvoiceStore implements InvoiceStore {
       const paid = PaymentInvoiceSchema.parse({ ...current, status: "PAID", settlementSignature, receipt });
       await this.write(paid);
       return paid;
+    });
+  }
+
+  deletePending(id: string, merchantWallet: string): Promise<DeleteInvoiceOutcome> {
+    if (!InvoiceIdSchema.safeParse(id).success) return Promise.resolve("not-found");
+    // Under the same lock as markPaid, so a payment being settled cannot race the delete.
+    return this.withLock(id, async () => {
+      const current = await this.get(id);
+      if (!current) return "not-found";
+      if (current.merchantWallet !== merchantWallet) return "not-owner";
+      if (current.status === "PAID") return "paid";
+      await unlink(this.fileFor(id));
+      return "deleted";
     });
   }
 

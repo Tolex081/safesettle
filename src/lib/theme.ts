@@ -20,6 +20,7 @@ export const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
 
 /**
  * Inline <head> script that sets data-theme before first paint: a saved choice wins,
- * otherwise the OS preference. ThemeToggle writes the same localStorage key.
+ * otherwise light. The OS preference is not followed, so light is the default for
+ * everyone until they pick dark. ThemeToggle writes the same localStorage key.
  */
-export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("theme");if(t!=="light"&&t!=="dark"){t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("theme");if(t!=="dark"){t="light"}document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;

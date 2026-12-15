@@ -9,6 +9,7 @@ import type { LossSeverity, TokenHolding, WalletAuditReport } from "@/types/wall
 import { CHANNELS } from "./channels";
 import { ChannelShape, SafetyBadge, SeverityChip } from "./SafetyBadge";
 import { TokenizedStockBadge, TokenizedStockNote } from "./TokenizedStock";
+import { VerifiedTokenBadge } from "./VerifiedToken";
 import { TokenLogo } from "./TokenLogo";
 
 const SEVERITY_ORDER: Record<LossSeverity, number> = { high: 0, medium: 1, low: 2 };
@@ -130,6 +131,7 @@ function HoldingsList({ holdings, wallet }: { holdings: readonly TokenHolding[];
                 <p className="flex items-center gap-2 font-semibold text-ink">
                   <span className="truncate">{h.symbol}</span>
                   {h.isTokenizedStock ? <TokenizedStockBadge /> : null}
+                  {h.verifiedKind ? <VerifiedTokenBadge kind={h.verifiedKind} /> : null}
                 </p>
                 <p className="figures truncate text-caption text-ink-3">
                   {formatTokenAmount(h.balanceUi)} · <span className="font-mono">{shortenAddress(h.mint)}</span>
@@ -197,6 +199,7 @@ function HoldingsTable({ holdings, wallet }: { holdings: readonly TokenHolding[]
                       <p className="flex items-center gap-2 font-semibold text-ink">
                         {h.symbol}
                         {h.isTokenizedStock ? <TokenizedStockBadge /> : null}
+                        {h.verifiedKind ? <VerifiedTokenBadge kind={h.verifiedKind} /> : null}
                       </p>
                       <p className="figures text-caption whitespace-nowrap text-ink-3">
                         {formatTokenAmount(h.balanceUi)} · <span className="font-mono">{shortenAddress(h.mint)}</span>

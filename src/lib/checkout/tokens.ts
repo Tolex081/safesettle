@@ -1,3 +1,4 @@
+import { verifiedToken } from "@/lib/risk/token-class";
 import { getUsdcMint } from "@/lib/solana/connection";
 import { WSOL_MINT } from "@/lib/solana/constants";
 
@@ -20,10 +21,10 @@ export function isUsdcMint(mint: string): boolean {
   return mint === getUsdcMint().toBase58();
 }
 
-/** Labels for when no market data is available. */
+/** Labels for when no market data is available: SOL, USDC and the other official mints. */
 export function knownTokenLabel(mint: string): { symbol: string; name: string } | null {
   if (mint === WSOL_ADDRESS) return { symbol: "SOL", name: "Solana" };
   if (isUsdcMint(mint)) return { symbol: "USDC", name: "USD Coin" };
-  if (mint === USDT_MAINNET_ADDRESS) return { symbol: "USDT", name: "Tether USD" };
-  return null;
+  const verified = verifiedToken(mint);
+  return verified ? { symbol: verified.symbol, name: verified.name } : null;
 }

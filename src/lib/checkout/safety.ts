@@ -5,6 +5,7 @@ import { getTokenLiquidity } from "@/lib/coingecko/geckoterminal";
 import { MissingEnvError } from "@/lib/env/server";
 import { toLiquidityCheck, type LiquidityCheck } from "@/lib/risk/liquidity";
 import { assessTokenSafety, RISK_THRESHOLDS, type RiskAssessment } from "@/lib/risk/scorer";
+import { classifyToken, profileRiskInputs } from "@/lib/risk/token-class";
 import { BASE_ASSET_MINTS } from "./tokens";
 
 export type CheckoutSafetySource = "market-data" | "base-asset" | "quote-only";
@@ -82,9 +83,10 @@ export async function assessCheckoutToken(mint: string, priceImpactPct: number |
       top10HolderPct: top10HolderPctOf(info),
       isTokenizedStock: isTokenizedStockToken(attrs?.name ?? info?.name ?? "", info, attrs?.symbol ?? info?.symbol),
     };
+    const profile = classifyToken(mint, attrs?.symbol ?? info?.symbol, info);
     const assessment = assessTokenSafety({
       ...facts,
-      isHoneypot: info?.is_honeypot === true,
+      ...profileRiskInputs(profile),
       onBondingCurve: (attrs?.launchpad_details?.completed ?? info?.launchpad_details?.completed) === false,
       poolPriceSpreadPct: pools ? pools.priceSpreadPct : undefined,
       ...(priceImpactPct !== undefined ? { priceImpactPct } : {}),

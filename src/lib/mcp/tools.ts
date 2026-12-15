@@ -23,6 +23,7 @@ import { getInvoiceStore } from "@/lib/invoice";
 import { createInvoice, priceInvoice } from "@/lib/invoice/create";
 import { LIQUIDITY_FLOOR_USD, parsePoolForToken } from "@/lib/risk/liquidity";
 import { isCheckoutEligible, RISK_THRESHOLDS } from "@/lib/risk/scorer";
+import { classifyToken } from "@/lib/risk/token-class";
 import type { AgentLogEntry, AgentOutcome, AgentToolName } from "@/types/agent";
 import { SolanaAddressSchema, TransactionSignatureSchema } from "@/types/common";
 import { FiatAmountSchema, InvoiceIdSchema, UsdcAmountSchema, type PaymentInvoice } from "@/types/invoice";
@@ -130,6 +131,7 @@ const auditTool: AgentTool<typeof auditInput> = {
         poolAddress ? getPool(poolAddress).catch(() => null) : Promise.resolve(null),
       ]);
       const symbol = info?.symbol || null;
+      const profile = classifyToken(mint, symbol, info);
       const isBase = BASE_ASSET_MINTS.has(mint);
       const agentPayable = isCheckoutEligible(safety.status) && (isBase || safety.liquidity?.meetsFloor === true);
       const inspected = pool ? parsePoolForToken(pool.pool, mint) : null;
@@ -144,11 +146,18 @@ const auditTool: AgentTool<typeof auditInput> = {
           payableByAgent: agentPayable,
           reasons: safety.reasons,
           basis: safety.source,
+          tokenClass: {
+            trust: profile.trust,
+            verifiedKind: profile.verified?.kind ?? null,
+            impersonates: profile.impersonates?.symbol ?? null,
+            mintAuthorityActive: profile.mintAuthorityActive,
+            freezeAuthorityActive: profile.freezeAuthorityActive,
+          },
           coingecko: {
             priceUsd: safety.facts.priceUsd,
             gtScore: info?.gt_score ?? null,
             top10HolderPct: safety.facts.top10HolderPct,
-            isHoneypot: info?.is_honeypot === true || info?.is_honeypot === "yes",
+            isHoneypot: profile.isHoneypot,
             isTokenizedStock: safety.facts.isTokenizedStock,
           },
           liquidity: safety.liquidity,

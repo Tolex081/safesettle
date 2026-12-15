@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getTokensMarketData, type TokenMarketData } from "@/lib/coingecko/endpoints";
 import { MissingEnvError } from "@/lib/env/server";
 import { assessTokenSafety } from "@/lib/risk/scorer";
+import { classifyToken } from "@/lib/risk/token-class";
 import { shortenAddress } from "@/lib/solana/address";
 import { baseUnitsToUiNumber } from "@/lib/solana/amounts";
 import { deriveAta } from "@/lib/solana/ata";
@@ -82,12 +83,16 @@ function toCheckoutToken(pos: RawPosition, market: TokenMarketData | undefined, 
     safetyStatus = "SAFE";
   } else if (market) {
     // Holder concentration and price impact are checked on the live quote.
+    // No token info here (it is fetched per quote), so only the contract and ticker count.
+    const profile = classifyToken(pos.mint, attrs?.symbol, null);
     const assessment = assessTokenSafety({
       priceUsd,
       poolReserveUsd,
       top10HolderPct: null,
       expectHolderData: false,
       isTokenizedStock: tokenizedStock,
+      trust: profile.trust,
+      impersonates: profile.impersonates,
       onBondingCurve: attrs?.launchpad_details?.completed === false,
     });
     safetyStatus = assessment.status;
