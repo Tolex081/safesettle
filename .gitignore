@@ -44,5 +44,11 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# impeccable local cache
-.impeccable/hook.cache.json
+# local developer tooling and notes (kept on disk, not part of the app)
+/.claude/
+/.impeccable/
+/AGENTS.md
+/CLAUDE.md
+/DESIGN.md
+/PRODUCT.md
+/docs/demo-video-script.md
