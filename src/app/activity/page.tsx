@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { AgentActivityPanel } from "@/components/history/AgentActivityPanel";
 import { HistoryPanel } from "@/components/history/HistoryPanel";
 
 export const metadata: Metadata = { title: "History", robots: { index: false } };
 
-/** The connected wallet's invoices and recent transactions, after it signs in. */
+/** The connected wallet's invoices and recent transactions, after it signs in, then agent activity. */
 export default function ActivityPage() {
   return (
     <main className="flex w-full flex-1 flex-col">
@@ -15,6 +16,7 @@ export default function ActivityPage() {
         <div className="mt-10">
           <HistoryPanel />
         </div>
+        <AgentActivityPanel />
       </div>
     </main>
   );

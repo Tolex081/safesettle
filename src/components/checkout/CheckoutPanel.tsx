@@ -24,6 +24,7 @@ import { isTransactionSignature } from "@/types/common";
 import type { ConfirmPaymentResult, PaymentInvoice } from "@/types/invoice";
 import type { SwapBuildResult, SwapQuoteResult } from "@/types/swap";
 import { InvoiceSummary } from "./InvoiceSummary";
+import { LiquidityCheckView } from "./LiquidityCheckView";
 import { PayFromPhone } from "./PayFromPhone";
 import { PaymentReceiptView } from "./PaymentReceiptView";
 import { TokenPicker } from "./TokenPicker";
@@ -667,6 +668,7 @@ function QuotePanel({
                 </div>
               </dl>
             ) : null}
+            {q.kind === "swap" && q.liquidity ? <LiquidityCheckView check={q.liquidity} className="mt-1" /> : null}
 
             {token.isTokenizedStock ? <TokenizedStockNote symbols={[token.symbol]} context="pay" className="mt-4" /> : null}
 

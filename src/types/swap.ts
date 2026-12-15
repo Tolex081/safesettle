@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LiquidityCheckSchema } from "@/lib/risk/liquidity";
 import { SolanaAddressSchema, U64StringSchema } from "./common";
 import { InvoiceIdSchema } from "./invoice";
 import { SafetyStatusSchema } from "./wallet";
@@ -144,6 +145,8 @@ const quoteResultBase = {
   priceImpactPct: z.number(),
   safetyStatus: SafetyStatusSchema,
   safetyReasons: z.array(z.string()),
+  /** GeckoTerminal pool check (depth against the floor, price spread); null when not run. */
+  liquidity: LiquidityCheckSchema.nullable().optional(),
 };
 
 export const SwapQuoteResultSchema = z.discriminatedUnion("kind", [

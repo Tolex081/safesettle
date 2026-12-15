@@ -328,6 +328,25 @@ li {
   animation: hall-pulse 1.6s ease-in-out infinite;
 }
 
+/* Point of sale: the Paid plate lands with one firm pop, readable from across a counter. */
+@keyframes pos-paid {
+  0% {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.pos-paid {
+  animation: pos-paid 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
 /*
  * ── Wallet adapter modal, dressed for the hall. ────────────
  * The nav button and its menu are our own (WalletControl); only the adapter's
@@ -416,7 +435,8 @@ li {
 
 @media (prefers-reduced-motion: reduce) {
   .lane-run,
-  .hall-pulse {
+  .hall-pulse,
+  .pos-paid {
     animation: none;
   }
 }
